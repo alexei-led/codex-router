@@ -556,13 +556,14 @@ func (e *Engine) begin(th *thread, req *responses.Request, m responses.Meta, pro
 		old, th.review = th.review, nil
 		th.turn, th.stepIndex, th.turnPinned, th.turnOff, th.heldTurn, th.advice = m.TurnID, 0, false, false, false, nil
 		th.turnFixed = false
-		if original != th.expiryRoute || th.nativePicked || th.lastWritten != th.sent {
+		if (original != th.expiryRoute && len(th.pending) == 0) || th.nativePicked || th.lastWritten != th.sent {
 			th.expiryRoute, th.expiryEffort = config.Route{}, ""
 		}
 		if th.effortTurn != "" && th.effortTurn != m.TurnID {
-			if original == th.sent {
-				th.expiryRoute, th.expiryEffort = original, th.effortBase.Effort
-			} else if th.nativePicked || th.lastWritten != th.sent {
+			if !th.nativePicked && th.lastWritten == th.sent {
+				// The adjusted write may still be in flight when this turn begins.
+				th.expiryRoute, th.expiryEffort = th.sent, th.effortBase.Effort
+			} else {
 				// A manual pick or pause replaced the routed settings. A missed
 				// footer write alone must not replace the policy incumbent.
 				th.sent, th.hasSent = original, true
@@ -923,6 +924,10 @@ func (e *Engine) decideLater(st *step) (Decision, *review) {
 	// A new activity can change the label without overriding a user effort
 	// on the same model. Recovery and context fitting still take precedence.
 	if th.effortTurn == st.meta.TurnID && cur.tier == th.tier && cur.route.Model == th.sent.Model && cur.route != th.sent && cur.reason != policy.ReasonEscalation {
+		if cur.autoTarget.Model != "" {
+			cur = keepIncumbent(cur, e.incumbent(st))
+			cur.autoTarget = config.Route{}
+		}
 		cur.route, cur.reason, cur.estimate = th.sent, ReasonContinue, nil
 	}
 	var job *review

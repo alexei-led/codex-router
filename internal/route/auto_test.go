@@ -604,3 +604,59 @@ func TestAutoUpgradeAfterSameModelDowngrade(t *testing.T) {
 		t.Fatalf("stale deferral blocked upgrade: %v", r)
 	}
 }
+
+func TestLateEffortEchoDuringRestore(t *testing.T) {
+	h := newHarness(t, testConfig(), func(d *Deps) { d.Classifier = nil })
+	h.apply(Command{Op: OpEffort, Session: "th", EffortDelta: "up"})
+	h.decide(req(medium, userMsg("a")), meta("th", "a"))
+	h.decide(req(medium, userMsg("a"), userMsg("b")), meta("th", "b"))
+	h.engine.SettingsUpdated("th", debug)
+	if !h.engine.Resumed("th", debug) {
+		t.Fatal("late echo caused manual hold")
+	}
+	rw, ok := h.decide(req(debug, userMsg("a"), userMsg("b"), userMsg("c")), meta("th", "c"))
+	wantRoute(t, rw, ok, medium)
+}
+
+func TestQualityFallbackDoesNotUpgradeOnWeakerVote(t *testing.T) {
+	cfg := config.Default()
+	cfg.Mode = config.ModeQuality
+	h := newHarness(t, cfg)
+	h.apply(Command{Op: OpEngine, Session: "th", Engine: EngineAuto})
+	h.asker.script(answer(withActivity(tier("medium", .94), config.ActivityExplore, .9)), answer(continuing(withActivity(tier("low", 1), config.ActivityExplore, .9), 1)))
+	h.decide(req(cfg.Routes[config.TierLow], userMsg("a")), meta("th", "a"))
+	r := h.last().Route
+	if r.Model != luna || r.Effort != config.EffortXHigh {
+		t.Fatalf("initial = %v", r)
+	}
+	h.reply(meta("th", "a"), luna, 10000, 0)
+	h.decide(req(r, userMsg("a"), userMsg("b")), meta("th", "b"))
+	if got := h.last().Route; got != r {
+		t.Fatalf("weaker vote moved %v to %v", r, got)
+	}
+}
+
+func TestVetoedReviewDoesNotDeferTheNextUpgrade(t *testing.T) {
+	cfg := config.Default()
+	cfg.Policy.ReviewEveryRequests = 1
+	h := newHarness(t, cfg)
+	h.apply(Command{Op: OpEngine, Session: "th", Engine: EngineAuto})
+	h.apply(Command{Op: OpEffort, Session: "th", EffortDelta: "down"})
+	explore := withActivity(tier("high", .94), config.ActivityExplore, 1)
+	diagnose := continuing(withActivity(tier("high", .94), config.ActivityDebug, 1), 1)
+	h.asker.script(answer(explore), answer(diagnose), answer(diagnose), answer(diagnose))
+	r := cfg.Routes[config.TierMedium]
+	items := []responses.Item{userMsg("a")}
+	for _, id := range []string{"one", "two", "three"} {
+		h.decide(req(r, items...), meta("th", "a"))
+		h.engine.reviews.Wait()
+		if h.last().Route != r {
+			t.Fatalf("adjustment lost: %v", h.last().Route)
+		}
+		items = append(items, call(id, "ls"), result(id, 0, "ok"))
+	}
+	h.decide(req(r, append(items, userMsg("continue"))...), meta("th", "b"))
+	if got := h.last().Route; got.Model != terra || got.Effort != config.EffortXHigh {
+		t.Fatalf("next upgrade = %v", got)
+	}
+}
