@@ -53,6 +53,8 @@ func whyText(d Decision, cfg config.Config, tokens int) string {
 	switch d.Reason {
 	case ReasonUnavailable:
 		return fmt.Sprintf("! preferred %s · %s unavailable; uses %s", d.Preferred.Model, d.Preferred.Effort, route)
+	case ReasonAutoHold:
+		return "⏵ auto holds route · " + d.AutoHold
 	case policy.ReasonHold:
 		return fmt.Sprintf("⏵ hold %s after escalation", plural(cfg.Effective(d.RoutingMode).EscalationHoldTurns, "turn", "turns"))
 	case policy.ReasonFit:

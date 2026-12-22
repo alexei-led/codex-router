@@ -2,6 +2,14 @@
 
 These results inform the default routes. They are small tests, not a claim about real session savings.
 
+## v0.15.0 engine and classifier checks
+
+The installed Codex 0.179.0 App Server ran two synthetic turns per engine against a local Responses fixture. The second turn dispatched Terra medium in Table and Shadow. Shadow previewed Luna xhigh, which Auto dispatched. Each engine used two classifications for the two turns. Reproduce with `go test -tags live ./scripts/live -run TestCodexEngines -v` on a machine with Codex installed.
+
+Pi 1.11.0 loaded Pi Router v0.27.0 and ran the same two synthetic classifier answers in each engine through its real extension host. Table and Shadow dispatched the same routes while Shadow showed a differing Auto proposal. Auto dispatched the alternative. A separate warm-model fixture moved from medium to high on the same model using Pi's one-turn effort control. A synthetic, no-tools prompt also completed against Pi's configured OpenAI Codex provider. The fixture runs check host integration and route selection. The provider smoke checks authentication and a completion.
+
+On the direct TypeSafe SystemOne endpoint, Jev 1.14.0 and 1.16.0 each parsed all six synthetic cases on the first attempt. Jev 1.16.0 matched four expected tiers versus three with 1.14.0. Both matched six activities and four phases. Median latency was 191 ms versus 199 ms. The expected labels were hand-authored. The sample supports the 1.16.0 default and is too small to estimate a general routing advantage.
+
 ## Goal and phase classifier checks
 
 On 2026-11-13 an initial eight synthetic Jev 1.14 cases matched six expected goal/phase pairs. The failures recast an ongoing code task as debug during test fixes and as ops after a short approval of a test command. The goal instructions were corrected to distinguish the durable deliverable from the latest proposal. The revised request matched all eight, then four fresh boundaries also matched: an explicit new ops task overriding a code anchor, docs validation, investigation inside code work, and Russian mixed test-and-fix work.

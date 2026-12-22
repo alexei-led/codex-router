@@ -21,7 +21,7 @@ func TestCompareRoutes(t *testing.T) {
 		{"same route", cfg, medium, medium, 0, true},
 		{"higher effort on one model", cfg, debug, medium, 1, true},
 		{"lower effort on one model", cfg, medium, debug, -1, true},
-		{"unknown effort", cfg, config.Route{Model: "gpt-6-sol", Effort: "max"}, medium, 0, false},
+		{"unknown effort", cfg, config.Route{Model: "gpt-6-sol", Effort: "ultra"}, medium, 0, false},
 		{"stronger tier's model", cfg, high, medium, 1, true},
 		{"cheaper tier's model", cfg, low, high, -1, true},
 		{"model outside the routes", cfg, config.Route{Model: "gpt-x", Effort: config.EffortHigh}, low, 0, false},

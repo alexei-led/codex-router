@@ -67,10 +67,11 @@ const (
 	EffortMedium Effort = "medium"
 	EffortHigh   Effort = "high"
 	EffortXHigh  Effort = "xhigh"
+	EffortMax    Effort = "max"
 )
 
 // Efforts lists efforts weakest first.
-var Efforts = []Effort{EffortLow, EffortMedium, EffortHigh, EffortXHigh}
+var Efforts = []Effort{EffortLow, EffortMedium, EffortHigh, EffortXHigh, EffortMax}
 
 // Route is a model slug plus the effort the router sends for it. An empty
 // Effort keeps the effort Codex sent.
@@ -123,12 +124,17 @@ type PolicyPatch struct {
 // the built-in entry of the same mode, so it names only the fields it changes.
 type Modes map[RoutingMode]ModeConfig
 
-// Price is a model's list price in USD per million tokens. A model with any
-// zero price is unpriced: estimates then stay in tokens.
+// Price is a model's standard list price in USD per million tokens, with
+// optional long-context rates and multipliers for documented service tiers.
 type Price struct {
-	Input       float64 `json:"input"`
-	CachedInput float64 `json:"cachedInput"`
-	Output      float64 `json:"output"`
+	Input                float64            `json:"input"`
+	CachedInput          float64            `json:"cachedInput"`
+	Output               float64            `json:"output"`
+	LongContextThreshold int                `json:"longContextThreshold,omitempty"`
+	LongInput            float64            `json:"longInput,omitempty"`
+	LongCachedInput      float64            `json:"longCachedInput,omitempty"`
+	LongOutput           float64            `json:"longOutput,omitempty"`
+	ServiceTiers         map[string]float64 `json:"serviceTiers,omitempty"`
 }
 
 // Policy holds the switching thresholds. Taxes are in uncached tokens.
@@ -192,8 +198,9 @@ type Cache struct {
 // per session. Upstream replaces the ChatGPT Codex backend with a gateway
 // that proxies it; empty means the ChatGPT backend.
 type Proxy struct {
-	Port     int    `json:"port"`
-	Upstream string `json:"upstream,omitempty"`
+	Port             int    `json:"port"`
+	Upstream         string `json:"upstream,omitempty"`
+	CacheDiagnostics bool   `json:"cacheDiagnostics,omitempty"`
 }
 
 // Config is the whole router configuration.
@@ -204,14 +211,15 @@ type Config struct {
 	Prices     map[string]Price            `json:"prices,omitempty"`
 	Policy     Policy                      `json:"policy"`
 	// Mode is the profile's routing mode; empty means not set (balanced).
-	Mode        RoutingMode `json:"mode,omitempty"`
-	Modes       Modes       `json:"modes"`
-	Classifier  string      `json:"classifier"`
-	Classifiers Classifiers `json:"classifiers"`
-	Context     Context     `json:"context"`
-	Cache       Cache       `json:"cache"`
-	Proxy       Proxy       `json:"proxy"`
-	CodexBin    string      `json:"codexBin,omitempty"`
+	Mode        RoutingMode      `json:"mode,omitempty"`
+	Modes       Modes            `json:"modes"`
+	Classifier  string           `json:"classifier"`
+	Classifiers Classifiers      `json:"classifiers"`
+	Consultant  ConsultantConfig `json:"consultant,omitzero"`
+	Context     Context          `json:"context"`
+	Cache       Cache            `json:"cache"`
+	Proxy       Proxy            `json:"proxy"`
+	CodexBin    string           `json:"codexBin,omitempty"`
 }
 
 // File locations under the XDG config dir.

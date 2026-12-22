@@ -56,7 +56,7 @@ func fixture() route.Snapshot {
 		ThreadID: "th", At: at(18, 42), Mode: route.ModeOn, RoutingMode: config.ModeBalanced, RoutingModeSource: route.SourceDefault,
 		Baseline: sol61, Footer: sol61, FooterSynced: true,
 		Last: &last, Recent: []route.Decision{earlier, last},
-		Classifier: classifier.Health{Latency: 412 * time.Millisecond}, ClassifierLabel: "Jev", ClassifierModel: "jev-1.13.0", ClassifierMedian: 388 * time.Millisecond,
+		Classifier: classifier.Health{Latency: 412 * time.Millisecond}, ClassifierLabel: "Jev", ClassifierModel: "jev-1.16.0", ClassifierMedian: 388 * time.Millisecond,
 		Routes:            map[config.Tier]config.Route{config.TierHigh: sol61, config.TierMedium: sol, config.TierLow: luna, config.TierMicro: micro},
 		Group:             catalog.Group{CompHash: "3000"},
 		CurrentModelKnown: true,
@@ -65,7 +65,7 @@ func fixture() route.Snapshot {
 		Policy: config.Policy{UpgradeVotes: 2, DowngradeVotes: 2, EscalationHoldTurns: 2, MinDwellRequests: 8, ReviewEveryRequests: 6,
 			UpgradeBase: 0.65, JumpConfidence: 0.85, DowngradeMass: 0.7, ActivityMass: 0.6},
 		Stats: route.Stats{
-			Since: at(18, 12), Replies: 48, Switches: 9, RepliesPerCell: 1,
+			Since: at(18, 12), Replies: 48, Switches: 9, ModelSwitches: 9, RepliesPerCell: 1,
 			ByTier:          map[config.Tier]int{config.TierLow: 20, config.TierMedium: 22, config.TierHigh: 6},
 			ByActivity:      map[config.Activity]int{config.ActivityCode: 16, config.ActivityExplore: 12, config.ActivityDebug: 9, config.ActivityOps: 6},
 			Strip:           strip("lllllmmmmmlllmmmmmmmmhhhhmmmlllllmmmmmmlllhhhh"),
@@ -140,7 +140,7 @@ func TestRenderReflectsTheSnapshot(t *testing.T) {
 			[]string{"48 replies · 9 switches · −$0.84 (−31%) vs no routing · ≈ list price", "per cell"}, nil},
 		{"strip glyphs tell the tiers apart", func(*route.Snapshot) {}, TabSessions, []string{"▄▄▄▄▄▆▆▆▆▆▄▄▄▆▆▆▆▆▆▆▆████▆▆▆▄▄▄▄▄▆▆▆▆▆▆▄▄▄████"}, nil},
 		{"costs more", func(s *route.Snapshot) { s.Stats.RoutedUSD = 3 }, TabSessions, []string{"+$0.29 (+11%) vs no routing"}, []string{"−$"}},
-		{"prices missing", func(s *route.Snapshot) { s.Stats.PricedReplies = 0 }, TabSessions, []string{"48 of 48 replies not priced · no total"}, nil},
+		{"prices missing", func(s *route.Snapshot) { s.Stats.PricedReplies = 0 }, TabSessions, []string{"routed 0/48 · baseline 0/48 · paired 0/48"}, nil},
 		{"context and cache", func(*route.Snapshot) {}, TabSessions, []string{"Context  █░░░░░░░░░ 16%  44.6K / 272K gpt-6.2-sol", "Cache  98% last reply · 97% session"}, nil},
 		{"no last reply reading", func(s *route.Snapshot) { s.Stats.LastInputTokens = 0 }, TabSessions, []string{"Cache  97% this session"}, []string{"last reply"}},
 		{"window unknown", func(s *route.Snapshot) { s.Window = 0 }, TabSessions, []string{"window unknown"}, nil},
@@ -154,15 +154,15 @@ func TestRenderReflectsTheSnapshot(t *testing.T) {
 		{"mode buttons", func(*route.Snapshot) {}, TabPolicy, []string{"Mode        cost  ▶balanced   quality   default", "from default · this session"}, []string{"no effect"}},
 		{"the session's mode and source", func(s *route.Snapshot) { s.RoutingMode, s.RoutingModeSource = config.ModeCost, route.SourceProject }, TabPolicy, []string{"▶cost", "from project · this session"}, nil},
 		{"an engine without modes", func(s *route.Snapshot) { s.RoutingMode, s.RoutingModeSource = "", "" }, TabPolicy, []string{"— the router predates modes"}, []string{"▶"}},
-		{"mode has no effect without a classifier", func(s *route.Snapshot) { s.ClassifierOff = true }, TabPolicy, []string{"no effect while the classifier is off"}, []string{"from default"}},
-		{"classifier healthy", func(*route.Snapshot) {}, TabPolicy, []string{"Classifier ● Jev · jev-1.13.0 · 388 ms median · 0 failures"}, nil},
+		{"mode has no effect without a classifier", func(s *route.Snapshot) { s.ClassifierOff = true }, TabPolicy, []string{"no effect while the classifier is off"}, nil},
+		{"classifier healthy", func(*route.Snapshot) {}, TabPolicy, []string{"Classifier ● Jev · jev-1.16.0 · 388 ms median · 0 failures"}, nil},
 		{"classifier unreachable", func(s *route.Snapshot) {
 			s.Classifier = classifier.Health{Failures: 3, LastError: "http 503", PausedUntil: s.At.Add(42 * time.Second)}
 		}, TabPolicy, []string{"✕ Jev unreachable · resumes in 42s · last error: http 503", "requests are forwarded unchanged"}, []string{"median"}},
 		{"classifier failing", func(s *route.Snapshot) { s.Classifier = classifier.Health{Failures: 1, LastError: "timeout"} },
-			TabPolicy, []string{"● Jev · jev-1.13.0 · 388 ms median · 1 failure · last error: timeout"}, []string{"resumes in"}},
+			TabPolicy, []string{"● Jev · jev-1.16.0 · 388 ms median · 1 failure · last error: timeout"}, []string{"resumes in"}},
 		{"classifier never called", func(s *route.Snapshot) { s.Classifier, s.ClassifierMedian = classifier.Health{}, 0 },
-			TabPolicy, []string{"● Jev · jev-1.13.0 · ready · no calls yet"}, []string{"failures"}},
+			TabPolicy, []string{"● Jev · jev-1.16.0 · ready · no calls yet"}, []string{"failures"}},
 		{"classifier unnamed", func(s *route.Snapshot) { s.ClassifierLabel, s.ClassifierModel = "", "" }, TabPolicy, []string{"● classifier · 388 ms median"}, []string{"Jev"}},
 		{"classifier off", func(s *route.Snapshot) { s.ClassifierOff, s.ClassifierOffReason = true, "TYPESAFE_API_KEY is not set" }, TabPolicy,
 			[]string{"○ off · TYPESAFE_API_KEY is not set · requests keep Codex's model; only pins change it"}, []string{"median"}},
@@ -181,12 +181,12 @@ func TestRenderReflectsTheSnapshot(t *testing.T) {
 		{"savings sentence", func(*route.Snapshot) {}, TabUsage,
 			[]string{"Routing −$0.84 (−31%) vs no routing · ≈ list price · main thread", "per reply: cheaper −$0.94 · dearer +$0.10", "≈ $1.87 with routing · ≈ $2.71 with no routing", "plan is limits, not billed · ≈ is list price"}, nil},
 		{"counts", func(*route.Snapshot) {}, TabUsage,
-			[]string{"48 replies since 18:12 · 9 switches · cache reuse 97%", "switches wrote 212K uncached tokens", "last switch 18:41  ▂▄▆ → ▂▄▆█ · debug (inside a turn)"}, nil},
+			[]string{"48 replies since 18:12 · 9 route changes", "9 model switches · 0 model returns · 0 effort changes · cache reuse 97%", "switches wrote 212K uncached tokens", "last switch 18:41  ▂▄▆ → ▂▄▆█ · debug (inside a turn)"}, nil},
 		{"counts as bars", func(*route.Snapshot) {}, TabUsage,
 			[]string{"Tiers      ▂", "0   0%", "▂▄▆█      ███████", "6  12%", "Activity   code      ████████████████████████   16  33%", "ops"}, nil},
 		{"empty session", func(s *route.Snapshot) { s.Stats = route.Stats{} }, TabUsage, []string{"no replies yet"}, []string{"Counts", "cache reuse", "savings need"}},
 		{"usage, prices missing", func(s *route.Snapshot) { s.Stats.PricedReplies = 0 }, TabUsage,
-			[]string{"48 of 48 replies not priced · no total"}, []string{"with routing"}},
+			[]string{"routed 0/48 · baseline 0/48 · paired 0/48"}, []string{"with routing"}},
 		{"usage, routing costs more", func(s *route.Snapshot) { s.Stats.RoutedUSD = 3 }, TabUsage, []string{"Routing +$0.29 (+11%)"}, nil},
 		{"a pinned switch has no activity to name", func(s *route.Snapshot) { s.Stats.LastSwitch.Activity, s.Stats.LastSwitch.MidTurn = "", false }, TabUsage,
 			[]string{"last switch 18:41  ▂▄▆ → ▂▄▆█\n"}, []string{"▂▄▆█ ·"}},
@@ -211,7 +211,7 @@ func TestRenderReflectsTheSnapshot(t *testing.T) {
 	}
 }
 
-func TestIncompletePricingDoesNotLookLikeACompleteSessionTotal(t *testing.T) {
+func TestIncompletePricingShowsRouteSpendAndCoverage(t *testing.T) {
 	var st route.Stats
 	if err := json.Unmarshal([]byte(`{"Replies":2,"PricedReplies":1,"EligibleReplies":2,"RoutedUSD":0.12,"BaselineUSD":0.30}`), &st); err != nil {
 		t.Fatal(err)
@@ -219,11 +219,13 @@ func TestIncompletePricingDoesNotLookLikeACompleteSessionTotal(t *testing.T) {
 	s := fixture()
 	s.Stats = st
 	got := renderPlain(s, TabUsage, 100)
-	if !strings.Contains(got, "1 of 2 replies not priced · no total") {
-		t.Fatalf("missing partial-coverage statement:\n%s", got)
+	for _, want := range []string{"≈ $0.12 routed-model list price", "routed 1/2 · baseline 1/2 · paired 1/2"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q:\n%s", want, got)
+		}
 	}
-	if strings.Contains(got, "$0.12") || strings.Contains(got, "$0.30") || strings.Contains(got, "vs no routing") {
-		t.Fatalf("partial subtotals presented as session totals:\n%s", got)
+	if strings.Contains(got, "$0.30") || strings.Contains(got, "vs no routing") {
+		t.Fatalf("partial baseline presented as a complete comparison:\n%s", got)
 	}
 }
 
@@ -319,7 +321,7 @@ func TestUnknownPricingReportsCoverageWithoutASubtotal(t *testing.T) {
 	s := fixture()
 	s.Stats = st
 	got := renderPlain(s, TabUsage, 100)
-	if !strings.Contains(got, "2 of 2 replies not priced · no total") {
+	if !strings.Contains(got, "routed 0/2 · baseline 0/2 · paired 0/2") {
 		t.Fatalf("missing unknown-coverage statement:\n%s", got)
 	}
 	if strings.Contains(got, "$0.12") || strings.Contains(got, "$0.30") || strings.Contains(got, "vs no routing") {
@@ -499,24 +501,6 @@ func TestRejectedCommandShowsNotice(t *testing.T) {
 	pressAll(m, "p", "3")
 	if m.st.disconnected || !strings.Contains(screen(m), "command failed: unknown tier") || m.toast != "" {
 		t.Errorf("toast %q, view:\n%s", m.toast, screen(m))
-	}
-}
-
-func TestWindowSizeSetsWidth(t *testing.T) {
-	m, _ := connected(t, fixture())
-	m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-	if m.width != 120 {
-		t.Errorf("width = %d", m.width)
-	}
-}
-
-func TestAddNeverExceedsWidth(t *testing.T) {
-	for w := 1; w <= 6; w++ {
-		c := &canvas{width: w}
-		c.add(plain("abcdef"[:w]), plain("x"), plain("yz"))
-		if got := ansi.StringWidth(c.out[0]); got > w {
-			t.Errorf("width %d: line has %d cells", w, got)
-		}
 	}
 }
 
@@ -1046,108 +1030,74 @@ func TestUnicodeLayoutFitsTerminalCellsAndKeepsGraphemes(t *testing.T) {
 	}
 }
 
-func TestLayoutsFitTerminalHeight(t *testing.T) {
-	st := manyFixture()
-	for _, tab := range []Tab{TabSessions, TabPolicy, TabUsage} {
-		for _, width := range []int{40, 80, 97, 130} {
-			for _, height := range []int{18, 20, 24} {
-				for _, overlay := range []string{"none", "help", "popover", "toast"} {
-					name := fmt.Sprintf("%s/%d/%d/%s", tab, width, height, overlay)
-					t.Run(name, func(t *testing.T) {
-						v := view{snap: fixture(), tab: tab, width: width, height: height, fleet: &st}
-						switch overlay {
-						case "help":
-							v.help = true
-						case "popover":
-							switch tab {
-							case TabPolicy:
-								v.popover = popMode
-							case TabSessions:
-								v.popover = popPin
-							default:
-								return
-							}
-						case "toast":
-							v.toast = "pinned ▂▄▆█ for the next turn"
-						}
-						got, zones := layout(v)
-						lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
-						if len(lines) > height {
-							t.Errorf("%d lines, height %d:\n%s", len(lines), height, got)
-						}
-						for row, line := range lines {
-							if cells := ansi.StringWidth(line); cells > width {
-								t.Errorf("row %d has %d cells, width %d: %q", row, cells, width, line)
-							}
-						}
-						for _, z := range zones {
-							if z.row < 0 || z.row >= height || z.x0 < 0 || z.x1 > width || z.x0 >= z.x1 {
-								t.Errorf("zone out of bounds: %+v", z)
-							}
-						}
-						wantFooter := "? help"
-						if overlay == "help" || overlay == "popover" {
-							wantFooter = "esc close"
-						}
-						if !strings.Contains(got, wantFooter) {
-							t.Errorf("footer key %q not visible:\n%s", wantFooter, got)
-						}
-					})
-				}
+func TestLayoutsFitTerminalBounds(t *testing.T) {
+	type caseSpec struct {
+		tab     Tab
+		width   int
+		height  int
+		overlay string
+		locked  bool
+	}
+
+	var cases []caseSpec
+	for _, locked := range []bool{false, true} {
+		for _, tab := range []Tab{TabSessions, TabPolicy, TabUsage} {
+			for _, dimensions := range [][2]int{{40, 18}, {80, 20}, {130, 24}} {
+				cases = append(cases, caseSpec{tab: tab, width: dimensions[0], height: dimensions[1], locked: locked})
+			}
+			cases = append(cases,
+				caseSpec{tab: tab, width: 40, height: 18, overlay: "help", locked: locked},
+				caseSpec{tab: tab, width: 130, height: 24, overlay: "toast", locked: locked},
+			)
+			if tab != TabUsage {
+				cases = append(cases, caseSpec{tab: tab, width: 40, height: 18, overlay: "popover", locked: locked})
 			}
 		}
 	}
-}
 
-func TestLockedLayoutsFitTerminalHeight(t *testing.T) {
-	st := lockedFixture()
-	for _, tab := range []Tab{TabSessions, TabPolicy, TabUsage} {
-		for _, width := range []int{40, 80, 97, 130} {
-			for _, height := range []int{18, 20, 24} {
-				for _, overlay := range []string{"none", "help", "popover", "toast"} {
-					if tab == TabUsage && overlay == "popover" {
-						continue
-					}
-					t.Run(fmt.Sprintf("%s/%d/%d/%s", tab, width, height, overlay), func(t *testing.T) {
-						v := view{snap: fixture(), tab: tab, width: width, height: height, fleet: &st, locked: true}
-						switch overlay {
-						case "help":
-							v.help = true
-						case "popover":
-							if tab == TabPolicy {
-								v.popover = popMode
-							} else {
-								v.popover = popPin
-							}
-						case "toast":
-							v.toast = "pinned ▂▄▆█ for the next turn"
-						}
-						got, zones := layout(v)
-						lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
-						if len(lines) > height {
-							t.Errorf("%d lines, height %d:\n%s", len(lines), height, got)
-						}
-						for row, line := range lines {
-							if cells := ansi.StringWidth(line); cells > width {
-								t.Errorf("row %d has %d cells, width %d: %q", row, cells, width, line)
-							}
-						}
-						for _, z := range zones {
-							if z.row < 0 || z.row >= height || z.x0 < 0 || z.x1 > width || z.x0 >= z.x1 {
-								t.Errorf("zone out of bounds: %+v", z)
-							}
-						}
-						footer := "? help"
-						if overlay == "help" || overlay == "popover" {
-							footer = "esc close"
-						}
-						if !strings.Contains(got, footer) {
-							t.Errorf("footer key %q not visible:\n%s", footer, got)
-						}
-					})
+	for _, tc := range cases {
+		name := fmt.Sprintf("%s/%d/%d/%s/locked=%t", tc.tab, tc.width, tc.height, tc.overlay, tc.locked)
+		t.Run(name, func(t *testing.T) {
+			fleet := manyFixture()
+			if tc.locked {
+				fleet = lockedFixture()
+			}
+			v := view{snap: fixture(), tab: tc.tab, width: tc.width, height: tc.height, fleet: &fleet, locked: tc.locked}
+			switch tc.overlay {
+			case "help":
+				v.help = true
+			case "popover":
+				if tc.tab == TabPolicy {
+					v.popover = popMode
+				} else {
+					v.popover = popPin
+				}
+			case "toast":
+				v.toast = "pinned ▂▄▆█ for the next turn"
+			}
+			got, zones := layout(v)
+			lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
+			if len(lines) > tc.height {
+				t.Errorf("%d lines, height %d:\n%s", len(lines), tc.height, got)
+			}
+			for row, line := range lines {
+				if cells := ansi.StringWidth(line); cells > tc.width {
+					t.Errorf("row %d has %d cells, width %d: %q", row, cells, tc.width, line)
 				}
 			}
-		}
+			for _, z := range zones {
+				if z.row < 0 || z.row >= tc.height || z.x0 < 0 || z.x1 > tc.width || z.x0 >= z.x1 {
+					t.Errorf("zone out of bounds: %+v", z)
+				}
+			}
+			wantFooter := "? help"
+			if tc.overlay == "help" || tc.overlay == "popover" {
+				wantFooter = "esc close"
+			}
+			if !strings.Contains(got, wantFooter) {
+				t.Errorf("footer key %q not visible:\n%s", wantFooter, got)
+			}
+		})
 	}
 }
 

@@ -87,14 +87,15 @@ type serveFunc func(ctx context.Context) error
 func startProxy(ctx, runCtx context.Context, wg *sync.WaitGroup, o Options, token string, eng *route.Engine, store *catalog.Store, log *slog.Logger) (int, error) {
 	bind := func(port int) (int, serveFunc, error) {
 		srv := proxy.New(proxy.Options{
-			Addr:          net.JoinHostPort(proxy.LoopbackHost, strconv.Itoa(port)),
-			Upstream:      o.Config.Proxy.Upstream,
-			Token:         token,
-			Decider:       eng,
-			Observer:      eng,
-			OnCatalog:     store.Set,
-			Logger:        log,
-			DecideTimeout: o.Config.DecideTimeout(),
+			Addr:             net.JoinHostPort(proxy.LoopbackHost, strconv.Itoa(port)),
+			Upstream:         o.Config.Proxy.Upstream,
+			Token:            token,
+			Decider:          eng,
+			Observer:         eng,
+			OnCatalog:        store.Set,
+			Logger:           log,
+			DecideTimeout:    o.Config.DecideTimeout(),
+			CacheDiagnostics: o.Config.Proxy.CacheDiagnostics,
 		})
 		p, err := srv.Listen()
 		return p, srv.Serve, err
@@ -151,6 +152,10 @@ func probeHealth(ctx context.Context, port int) error {
 	if err != nil {
 		return err
 	}
+	// The one-off startup probe has no follow-up request. Closing its
+	// connection also avoids a speculative dial when a client checks health
+	// again just before the server shuts down.
+	req.Close = true
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return err
@@ -173,6 +178,7 @@ func Serve(ctx context.Context, o Options, ready func(port int)) error {
 	if log == nil {
 		log = slog.New(slog.NewJSONHandler(o.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	}
+	log.Info("proxy-start", "router_version", o.Version)
 	eng, store, _ := newRouter(o, log, nil)
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()

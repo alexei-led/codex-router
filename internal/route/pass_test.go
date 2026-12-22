@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/alexei-led/codex-router/internal/config"
-	"github.com/alexei-led/codex-router/internal/responses"
 )
 
 func TestPassThroughCompactionClearsAwaitingAndKeepsLaterRoute(t *testing.T) {
@@ -36,24 +35,22 @@ func TestPassThroughCompactionClearsAwaitingAndKeepsLaterRoute(t *testing.T) {
 	}
 }
 
-func TestPassThroughDoesNotClearUserStepDecision(t *testing.T) {
+func TestNativeUserStepPassThroughUpdatesContextWithoutCountingReply(t *testing.T) {
 	h := newHarness(t, testConfig())
-	if err := h.engine.Apply(Command{Op: OpPin, Session: "th", Tier: config.TierLow}); err != nil {
-		t.Fatal(err)
+	h.apply(Command{Op: OpPin, Session: "th", Tier: config.TierLow})
+	first := meta("th", "t1")
+	first.RequestID = "r1"
+	h.decide(req(medium, userMsg(secretPrompt)), first)
+	h.reply(first, low.Model, 1000, 0)
+	native := meta("th", "t2")
+	native.RequestID = "r2"
+	h.engine.PassThrough(native)
+	h.reply(native, medium.Model, 4000, 1000)
+	th := h.engine.lookup("th")
+	if th.lastTotal != 4100 || !th.measured {
+		t.Fatalf("native usage not observed: total %d measured %v", th.lastTotal, th.measured)
 	}
-	m := meta("th", "t1")
-	rw, ok := h.decide(req(medium, userMsg(secretPrompt)), m)
-	wantRoute(t, rw, ok, low)
-
-	h.engine.PassThrough(m)
-	h.reply(m, rw.Model, 1000, 0)
 	if got := h.engine.SnapshotFor("th").Stats.Replies; got != 1 {
-		t.Fatalf("user-step reply count = %d, want 1", got)
-	}
-	if len(h.sink.Decisions()) != 1 {
-		t.Fatalf("decisions = %d, want 1", len(h.sink.Decisions()))
-	}
-	if responses.Classify(m) != responses.KindUserStep {
-		t.Fatalf("test metadata is not a user step: %+v", m)
+		t.Fatalf("routed replies = %d, want 1", got)
 	}
 }

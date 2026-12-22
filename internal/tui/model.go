@@ -202,6 +202,10 @@ func (m *model) click(ms tea.Mouse) tea.Cmd {
 		return m.unpin()
 	case actMode:
 		return m.setMode(a.mode)
+	case actEngine:
+		return m.setEngine(a.engine)
+	case actEffort:
+		return m.setEffort(a.delta)
 	case actKey:
 		if b, ok := keys.named(a.key); ok {
 			return m.run(b)
@@ -249,6 +253,9 @@ func (m *model) choose(k tea.KeyPressMsg) tea.Cmd {
 	case pop == popMode && key.Matches(k, keys.ModePick):
 		m.popover = popNone
 		return m.setMode(Modes[n-1])
+	case pop == popEngine && key.Matches(k, keys.EnginePick):
+		m.popover = popNone
+		return m.setEngine(Engines[n-1])
 	}
 	return nil
 }
@@ -305,6 +312,16 @@ func (m *model) run(b key.Binding) tea.Cmd {
 		if m.tab == TabPolicy && m.st.focus != "" {
 			m.scroll, m.popover = 0, popMode
 		}
+	case is(b, keys.Engine):
+		if m.tab == TabPolicy && m.st.focus != "" {
+			m.scroll, m.popover = 0, popEngine
+		}
+	case is(b, keys.EffortUp):
+		return m.setEffort("up")
+	case is(b, keys.EffortDown):
+		return m.setEffort("down")
+	case is(b, keys.EffortClear):
+		return m.setEffort("cancel")
 	case is(b, keys.Routes):
 		if m.tab == TabPolicy {
 			m.routeDetails = !m.routeDetails
@@ -334,6 +351,18 @@ func (m *model) setMode(mode config.RoutingMode) tea.Cmd {
 		toast = "session mode cleared"
 	}
 	return m.command(route.Command{Op: route.OpMode, Session: m.st.focus, Mode: mode}, toast)
+}
+
+func (m *model) setEngine(engine route.EnginePreference) tea.Cmd {
+	toast := string(engine) + " engine set"
+	if engine == route.EngineDefault {
+		toast = "engine override cleared"
+	}
+	return m.command(route.Command{Op: route.OpEngine, Session: m.st.focus, Engine: engine}, toast)
+}
+
+func (m *model) setEffort(delta string) tea.Cmd {
+	return m.command(route.Command{Op: route.OpEffort, Session: m.st.focus, EffortDelta: delta}, "next-turn effort "+delta)
 }
 
 // show opens view t. Going on into Sessions lands on the list, going back

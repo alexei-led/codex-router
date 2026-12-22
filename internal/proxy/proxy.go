@@ -70,10 +70,10 @@ type PassthroughNotifier interface {
 	PassThrough(meta responses.Meta)
 }
 
-// Observer learns the served model, usage and status of each response: once
-// per response.completed event of a 2xx stream, or once with zero usage for a
-// non-2xx upstream response. Requests that never got an upstream response are
-// not observed.
+// Observer learns the served model, usage and status once per upstream
+// attempt. Meta.Receipt records the outcome, including attempts without an
+// HTTP response or a completed stream. Receipt is nil for requests that are
+// not user steps. Status is zero when no upstream response arrived.
 type Observer interface {
 	Observe(meta responses.Meta, served string, usage responses.Usage, status int)
 }
@@ -89,18 +89,19 @@ type Observer interface {
 // socket from the service manager, which must be TCP on LoopbackHost.
 // Health, when set, adds one line to the /healthz body.
 type Options struct {
-	Addr          string
-	Listener      net.Listener
-	Health        func(context.Context) string
-	Token         string
-	Upstream      string
-	Client        *http.Client
-	Decider       Decider
-	Observer      Observer
-	OnCatalog     func(catalog.Catalog)
-	Logger        *slog.Logger
-	DecideTimeout time.Duration
-	maxBody       int64 // tests only; 0 means MaxBodyBytes
+	Addr             string
+	Listener         net.Listener
+	Health           func(context.Context) string
+	Token            string
+	Upstream         string
+	Client           *http.Client
+	Decider          Decider
+	Observer         Observer
+	OnCatalog        func(catalog.Catalog)
+	Logger           *slog.Logger
+	DecideTimeout    time.Duration
+	CacheDiagnostics bool
+	maxBody          int64 // tests only; 0 means MaxBodyBytes
 }
 
 // Server is the loopback proxy. Call Listen, then Serve.
@@ -112,6 +113,7 @@ type Server struct {
 	upstream *url.URL
 	ln       net.Listener
 	maxBody  int64
+	cache    cacheDiagnostics
 }
 
 // New returns a Server; nothing is bound until Listen.

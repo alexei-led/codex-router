@@ -41,7 +41,28 @@ type Meta struct {
 	Account      string
 	// RequestID correlates a proxy request with its usage observation. Empty
 	// on older edge links; those observations cannot seed context anchors.
-	RequestID string `json:"request_id,omitempty"`
+	RequestID string   `json:"request_id,omitempty"`
+	Receipt   *Receipt `json:"receipt,omitempty"`
+}
+
+// Outcome describes how a single upstream attempt ended.
+type Outcome string
+
+const (
+	OutcomeCompleted         Outcome = "completed"
+	OutcomeProviderError     Outcome = "provider-error"
+	OutcomeClientCanceled    Outcome = "client-canceled"
+	OutcomeUpstreamError     Outcome = "upstream-error"
+	OutcomeMissingCompletion Outcome = "missing-completion"
+)
+
+// Receipt is set by the edge on observation only. Sent reflects the bytes
+// forwarded upstream, so it can differ from the engine's selected route.
+type Receipt struct {
+	Sent             config.Route `json:"sent"`
+	ServiceTier      string       `json:"service_tier,omitempty"`
+	Outcome          Outcome      `json:"outcome"`
+	RetryAfterMillis int64        `json:"retry_after_ms,omitempty"`
 }
 
 // Item is one input item, flattened. Fields not used by a type stay empty;
@@ -60,10 +81,12 @@ type Item struct {
 // Request is the parsed body. Bytes is the raw body length; the raw body is
 // kept inside for Apply.
 type Request struct {
-	Model  string
-	Effort config.Effort
-	Input  []Item
-	Bytes  int
+	Model               string
+	Effort              config.Effort
+	ServiceTier         string
+	PersistentReasoning bool
+	Input               []Item
+	Bytes               int
 
 	raw      []byte
 	contexts []Context
@@ -82,4 +105,5 @@ type Usage struct {
 	CachedInputTokens int
 	OutputTokens      int
 	TotalTokens       int
+	ServiceTier       string `json:"service_tier,omitempty"`
 }

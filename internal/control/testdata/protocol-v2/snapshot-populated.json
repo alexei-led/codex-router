@@ -53,7 +53,27 @@
     "MidTurn": true,
     "At": "2024-03-04T05:06:07Z",
     "RoutingMode": "cost",
-    "RoutingModeSource": "session"
+    "RoutingModeSource": "session",
+    "Engine": "auto",
+    "TableRoute": {
+      "model": "gpt-5-codex",
+      "effort": "high"
+    },
+    "AutoRoute": {
+      "model": "gpt-5-mini",
+      "effort": "high"
+    },
+    "AutoHold": "hold",
+    "AutoCacheLossTokens": 12,
+    "AutoMoveUSD": 0.125,
+    "AutoReturnUSD": 0.125,
+    "AutoEstimateSource": "price",
+    "ConsultantEligible": true,
+    "ConsultantReason": "eligible",
+    "ConsultantAdviceUSD": 0.125,
+    "ConsultantIngestionUSD": 0.125,
+    "ConsultantTotalUSD": 0.125,
+    "ConsultantSwitchIncrementUSD": 0.125
   },
   "Recent": [
     {
@@ -165,7 +185,22 @@
     "SavingsUSD": 0.3,
     "ExtraUSD": 0.05,
     "PricedReplies": 3,
-    "EligibleReplies": 3
+    "EligibleReplies": 3,
+    "RoutedPricedReplies": 3,
+    "BaselinePricedReplies": 3,
+    "EffortChanges": 1,
+    "ModelSwitches": 2,
+    "ModelReturns": 1,
+    "CompletedReplies": 3,
+    "ProviderErrors": 1,
+    "ClientCanceled": 1,
+    "UpstreamErrors": 1,
+    "MissingCompletion": 1,
+    "UsageUnavailableReplies": 1,
+    "LastSentModel": "gpt-5-mini",
+    "LastSentEffort": "high",
+    "LastServedModel": "gpt-5-mini",
+    "LastServiceTier": "priority"
   },
   "ApproxTokens": 1234,
   "Window": 200000,
@@ -177,5 +212,8 @@
   ],
   "RoutingMode": "cost",
   "RoutingModeSource": "session",
+  "EnginePreference": "auto",
+  "EnginePreferenceSource": "session",
+  "PendingEffortDelta": "up",
   "ProjectError": "/h/api/.codex/router.json: unknown field \"routes\""
 }

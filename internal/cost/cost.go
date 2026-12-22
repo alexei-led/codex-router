@@ -78,6 +78,14 @@ func (l *Ledger) SwitchTax(thread, candidate string, tokens int, now time.Time) 
 	return max(0, min(stay, tokens)-min(move, tokens))
 }
 
+// WarmPrefix returns the candidate model's cached prompt prefix when it is
+// still warm. It does not update the cache ledger.
+func (l *Ledger) WarmPrefix(thread, model string, now time.Time) (int, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.warmPrefix(thread, model, now)
+}
+
 // Forget drops a thread's entries, for a caller evicting the thread.
 func (l *Ledger) Forget(thread string) {
 	l.mu.Lock()
@@ -89,9 +97,34 @@ func (l *Ledger) Forget(thread string) {
 // cached input and output (which includes reasoning tokens). An unpriced
 // model costs 0.
 func USD(p config.Price, u responses.Usage) float64 {
+	return USDForTier(p, u, "")
+}
+
+// USDForTier prices a response using a model's configured service-tier rate.
+// An unsupported or unknown requested service tier has no estimate.
+func USDForTier(p config.Price, u responses.Usage, serviceTier string) float64 {
 	cached := min(max(0, u.CachedInputTokens), u.InputTokens)
 	uncached := u.InputTokens - cached
-	return (float64(uncached)*p.Input + float64(cached)*p.CachedInput + float64(u.OutputTokens)*p.Output) / 1e6
+	input, cachedInput, output := p.Input, p.CachedInput, p.Output
+	if p.LongContextThreshold > 0 && u.InputTokens > p.LongContextThreshold {
+		input, cachedInput, output = p.LongInput, p.LongCachedInput, p.LongOutput
+	}
+	if input <= 0 || cachedInput <= 0 || output <= 0 {
+		return 0
+	}
+	multiplier := 1.0
+	switch serviceTier {
+	case "", "default", "standard":
+	case "fast", "priority", "batch":
+		var ok bool
+		multiplier, ok = p.ServiceTiers[serviceTier]
+		if !ok || multiplier <= 0 {
+			return 0
+		}
+	default:
+		return 0
+	}
+	return (float64(uncached)*input + float64(cached)*cachedInput + float64(u.OutputTokens)*output) * multiplier / 1e6
 }
 
 // warmPrefix returns model's cached prefix for thread and true while it is

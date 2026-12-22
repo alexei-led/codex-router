@@ -68,10 +68,91 @@ func (c *canvas) detail(v view) {
 	}
 	c.band(s)
 	c.pinRow(s)
+	c.candidateRows(s)
+	c.effortRow(s)
+	c.provenanceRow(s)
 	c.sessionRows(s)
 	c.contextRows(s)
 	c.notes(s)
 	c.recent(s)
+}
+
+func (c *canvas) provenanceRow(s route.Snapshot) {
+	stats := s.Stats
+	if stats.LastSentModel == "" && stats.LastServedModel == "" {
+		return
+	}
+	var detail []seg
+	if stats.LastSentModel != "" {
+		detail = append(detail, plain("sent "+stats.LastSentModel))
+		if stats.LastSentEffort != "" {
+			detail = append(detail, dim(" · effort sent "+string(stats.LastSentEffort)))
+		}
+	}
+	if stats.LastServedModel != "" {
+		role := roleNone
+		if stats.LastSentModel != "" && stats.LastSentModel != stats.LastServedModel {
+			role = roleWarn
+		}
+		detail = append(detail, col(role, " · response model "+stats.LastServedModel))
+	}
+	c.add(append([]seg{kv("Last reply")}, detail...)...)
+}
+
+func (c *canvas) candidateRows(s route.Snapshot) {
+	if s.Last == nil {
+		return
+	}
+	if s.Last.TableRoute == nil && s.Last.AutoRoute == nil && s.Last.AutoHold == "" &&
+		!s.Last.ConsultantEligible && s.Last.ConsultantReason == "" {
+		return
+	}
+	var parts [][]seg
+	if s.Last.TableRoute != nil {
+		parts = append(parts, []seg{plain("Table "), dim(routeText(*s.Last.TableRoute))})
+	}
+	if s.Last.AutoRoute != nil {
+		parts = append(parts, []seg{plain("Auto "), dim(routeText(*s.Last.AutoRoute))})
+	}
+	if s.Last.AutoHold != "" {
+		parts = append(parts, []seg{col(roleWarn, "held · "+s.Last.AutoHold)})
+	}
+	if s.Last.AutoCacheLossTokens > 0 {
+		parts = append(parts, []seg{dim("estimated cache loss " + fmtTokens(s.Last.AutoCacheLossTokens) + " tokens")})
+	}
+	if s.Last.AutoMoveUSD != nil {
+		parts = append(parts, []seg{dim("move delta " + signedUSD(*s.Last.AutoMoveUSD) + " vs staying")})
+	}
+	if s.Last.AutoReturnUSD != nil {
+		parts = append(parts, []seg{dim("return delta " + signedUSD(*s.Last.AutoReturnUSD))})
+	}
+	if s.Last.AutoEstimateSource != "" {
+		parts = append(parts, []seg{dim("estimate " + s.Last.AutoEstimateSource)})
+	}
+	if s.Last.ConsultantEligible {
+		consult := []seg{plain("consultant preview ")}
+		if s.Last.ConsultantTotalUSD != nil {
+			consult = append(consult, dim(dollars(*s.Last.ConsultantTotalUSD)))
+		}
+		if s.Last.ConsultantSwitchIncrementUSD != nil {
+			consult = append(consult, dim(" · switch increment "+signedUSD(*s.Last.ConsultantSwitchIncrementUSD)))
+		}
+		parts = append(parts, consult)
+	} else if s.Last.ConsultantReason != "" {
+		parts = append(parts, []seg{dim("consultant skipped · " + s.Last.ConsultantReason)})
+	}
+	c.flow(kv("Compare"), parts...)
+}
+
+func (c *canvas) effortRow(s route.Snapshot) {
+	c.add(kv("Effort"),
+		clickable(plain("[+] up"), action{kind: actEffort, delta: "up"}), plain("  "),
+		clickable(plain("[-] down"), action{kind: actEffort, delta: "down"}), plain("  "),
+		clickable(dim("[=] cancel"), action{kind: actEffort, delta: "cancel"}),
+		dim(" · next turn"))
+	if s.PendingEffortDelta != "" {
+		c.add(kv("Queued"), plain(s.PendingEffortDelta), dim(" · next turn"))
+	}
 }
 
 // band is the decision: the state chip, the activity and the route, the

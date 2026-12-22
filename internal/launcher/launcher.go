@@ -250,7 +250,7 @@ func start(ctx context.Context, o Options) (s *session, err error) {
 		}
 	}()
 	s.log, s.restore = openLog(o, id)
-	s.log.Info("session-start", "runtime", id, "codex_args", len(o.CodexArgs))
+	s.log.Info("session-start", "runtime", id, "codex_args", len(o.CodexArgs), "router_version", o.Version)
 
 	runCtx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel

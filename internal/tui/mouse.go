@@ -1,6 +1,9 @@
 package tui
 
-import "github.com/alexei-led/codex-router/internal/config"
+import (
+	"github.com/alexei-led/codex-router/internal/config"
+	"github.com/alexei-led/codex-router/internal/route"
+)
 
 type actionKind int
 
@@ -11,6 +14,8 @@ const (
 	actPin               // pin tier, or unpin it when pinned
 	actUnpin             // clear the pin
 	actMode              // set or clear the focused session's routing mode
+	actEngine            // set the focused session's routing engine
+	actEffort            // adjust or cancel the next effort
 	actKey               // run the binding named key
 	actClose             // close the open popover or help overlay
 )
@@ -22,6 +27,8 @@ type action struct {
 	session string
 	tier    config.Tier
 	mode    config.RoutingMode
+	engine  route.EnginePreference
+	delta   string
 	key     string
 }
 

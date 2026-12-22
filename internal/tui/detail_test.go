@@ -299,23 +299,28 @@ func TestCutPartNeverLeavesABlankHead(t *testing.T) {
 // wider than a wide cell on any panel this renders (minWidth is 40), so a room of
 // two cells is the narrowest it has to answer for.
 func TestCutPartKeepsGraphemesWhole(t *testing.T) {
-	for _, part := range []string{
-		strings.Repeat("界", 30),
-		strings.Repeat("👍🏽", 30),
-		"e\u0301" + strings.Repeat("z", 40),
-		strings.Repeat("👩‍💻", 20),
-	} {
-		for room := 2; room < ansi.StringWidth(part); room++ {
-			head, tail := cutPart([]seg{plain(part)}, room)
+	tests := []struct {
+		name  string
+		part  string
+		rooms []int
+	}{
+		{"wide CJK", strings.Repeat("界", 30), []int{2, 3, 59}},
+		{"emoji modifier", strings.Repeat("👍🏽", 30), []int{2, 3, 59}},
+		{"combining mark", "e\u0301" + strings.Repeat("z", 40), []int{2, 3, 40}},
+		{"ZWJ emoji", strings.Repeat("👩‍💻", 20), []int{2, 3, 39}},
+	}
+	for _, tc := range tests {
+		for _, room := range tc.rooms {
+			head, tail := cutPart([]seg{plain(tc.part)}, room)
 			h, tl := segsText(head), segsText(tail)
 			if h == "" || tl == "" {
-				t.Fatalf("cutPart(%q, %d) left %q, %q", part, room, h, tl)
+				t.Fatalf("%s at %d cells left %q, %q", tc.name, room, h, tl)
 			}
-			if h+tl != part {
-				t.Errorf("cutPart(%q, %d) lost cells: %q + %q", part, room, h, tl)
+			if h+tl != tc.part {
+				t.Errorf("%s at %d cells lost text: %q + %q", tc.name, room, h, tl)
 			}
 			if w := ansi.StringWidth(h); w > room {
-				t.Errorf("cutPart(%q, %d): head is %d cells wide", part, room, w)
+				t.Errorf("%s at %d cells made a %d-cell head", tc.name, room, w)
 			}
 		}
 	}

@@ -32,10 +32,34 @@ func blankKV() seg { return plain(strings.Repeat(" ", kvWidth)) }
 func (c *canvas) policy(v view) {
 	s := v.snap
 	c.modeRow(s)
+	c.engineRow(s)
 	c.classifierRow(s)
 	c.routesRows(s)
 	c.activityRoutesRows(s, v.routeDetails)
 	c.switchingRows(s.Policy)
+}
+
+func (c *canvas) engineRow(s route.Snapshot) {
+	segs := []seg{kv("Engine")}
+	c.anchors["engine"] = anchor{row: len(c.out), x: segsWidth(segs)}
+	for _, engine := range Engines {
+		label := string(engine)
+		role := roleAccent
+		if engine == route.EngineDefault {
+			label = "default"
+			role = roleMuted
+		}
+		if engine == s.EnginePreference {
+			segs = append(segs, clickable(seg{text: "▶" + label + "  ", role: roleAccent, bold: true}, action{kind: actEngine, engine: engine}))
+		} else {
+			segs = append(segs, clickable(seg{text: " " + label + "  ", role: role}, action{kind: actEngine, engine: engine}))
+		}
+	}
+	source := string(s.EnginePreferenceSource)
+	if source == "" {
+		source = "default"
+	}
+	c.split(segs, []seg{dim("from " + source)})
 }
 
 // modeRow is a button per mode, the session's marked, and where it comes
@@ -242,10 +266,11 @@ func (c *canvas) usage(v view) {
 		c.add(kv("Usage"), dim("no replies yet"))
 		return
 	}
-	if !pricingComplete(st) {
-		c.flow(kv("Usage"), pricingCoverage(st))
-	} else {
-		c.flow(kv("Usage"), append(savedParts(st, "Routing "), mainThreadOnly)...)
+	if routedPriceCount(st) > 0 {
+		c.flow(kv("Usage"), []seg{plain("≈ " + dollars(st.RoutedUSD) + " routed-model list price")}, mainThreadOnly)
+	}
+	if pricingComplete(st) {
+		c.flow(kv("Compared"), append(savedParts(st, "Routing "), mainThreadOnly)...)
 		if st.SavingsUSD > 0 || st.ExtraUSD > 0 {
 			c.flow(blankKV(),
 				[]seg{col(roleOK, "per reply: cheaper "+signedUSD(-st.SavingsUSD))},
@@ -255,10 +280,13 @@ func (c *canvas) usage(v view) {
 			[]seg{dim(fmt.Sprintf("≈ %s with routing", dollars(st.RoutedUSD)))},
 			[]seg{dim(fmt.Sprintf("≈ %s with no routing", dollars(st.BaselineUSD)))})
 		c.flow(blankKV(), []seg{dim("plan is limits, not billed")}, []seg{dim("≈ is list price")})
+	} else {
+		c.flow(kv("Coverage"), pricingCoverage(st))
 	}
 	counts := [][]seg{
 		{plain(plural(st.Replies, "reply", "replies") + " since " + st.Since.Format(timeLayout))},
-		{plain(plural(st.Switches, "switch", "switches"))},
+		{plain(plural(st.Switches, "route change", "route changes"))},
+		{plain(plural(st.ModelSwitches, "model switch", "model switches") + " · " + plural(st.ModelReturns, "model return", "model returns") + " · " + plural(effortChangeCount(st), "effort change", "effort changes"))},
 		{plain(fmt.Sprintf("cache reuse %d%%", st.CacheReusePct))},
 	}
 	if st.UncachedSwitchTokens > 0 {

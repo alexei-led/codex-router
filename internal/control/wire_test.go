@@ -51,6 +51,9 @@ func wireLines(t *testing.T, name string) []string {
 func wireSnapshot() route.Snapshot {
 	at := time.Date(2024, 3, 4, 5, 6, 7, 0, time.UTC)
 	high := config.TierHigh
+	amount := 0.125
+	table := config.Route{Model: "gpt-5-codex", Effort: config.EffortHigh}
+	auto := config.Route{Model: "gpt-5-mini", Effort: config.EffortHigh}
 	return route.Snapshot{
 		Seq:          7,
 		ThreadID:     "t-1",
@@ -76,6 +79,9 @@ func wireSnapshot() route.Snapshot {
 			},
 			MidTurn: true, At: at,
 			RoutingMode: config.ModeCost, RoutingModeSource: route.SourceSession,
+			Engine: route.EngineAuto, TableRoute: &table, AutoRoute: &auto, AutoHold: "hold", AutoCacheLossTokens: 12,
+			AutoMoveUSD: &amount, AutoReturnUSD: &amount, AutoEstimateSource: "price", ConsultantEligible: true, ConsultantReason: "eligible",
+			ConsultantAdviceUSD: &amount, ConsultantIngestionUSD: &amount, ConsultantTotalUSD: &amount, ConsultantSwitchIncrementUSD: &amount,
 		},
 		Recent: []route.Decision{{
 			ThreadID: "t-1", TurnID: "turn-0", Step: 1,
@@ -123,13 +129,17 @@ func wireSnapshot() route.Snapshot {
 			LastCachedTokens: 800, UncachedSwitchTokens: 200, FitHeld: 2,
 			RoutedUSD: 0.25, BaselineUSD: 0.5, PricedReplies: 3, EligibleReplies: 3,
 			SavingsUSD: .30, ExtraUSD: .05,
+			RoutedPricedReplies: 3, BaselinePricedReplies: 3, EffortChanges: 1, ModelSwitches: 2, ModelReturns: 1,
+			CompletedReplies: 3, ProviderErrors: 1, ClientCanceled: 1, UpstreamErrors: 1, MissingCompletion: 1, UsageUnavailableReplies: 1,
+			LastSentModel: "gpt-5-mini", LastSentEffort: config.EffortHigh, LastServedModel: "gpt-5-mini", LastServiceTier: "priority",
 		},
 		ApproxTokens:      1234,
 		Window:            200000,
 		Worth:             []route.Finding{{Kind: route.FindingCache, Text: "cache reuse 80%, switching wrote 200 uncached tokens"}},
 		RoutingMode:       config.ModeCost,
 		RoutingModeSource: route.SourceSession,
-		ProjectError:      `/h/api/.codex/router.json: unknown field "routes"`,
+		EnginePreference:  route.EngineAuto, EnginePreferenceSource: route.SourceSession, PendingEffortDelta: "up",
+		ProjectError: `/h/api/.codex/router.json: unknown field "routes"`,
 	}
 }
 
@@ -296,6 +306,8 @@ func TestCommandWireIsFrozen(t *testing.T) {
 		{Command: route.Command{Op: route.OpPause, Scope: route.ScopeHome, ID: "c-3"}},
 		{Command: route.Command{Op: route.OpMode, Session: "h/t-1", Mode: config.ModeCost, ID: "c-4"}},
 		{Command: route.Command{Op: route.OpSnapshot, ID: "c-5"}},
+		{Command: route.Command{Op: route.OpEngine, Session: "h/t-1", ID: "c-6", Engine: route.EngineAuto}},
+		{Command: route.Command{Op: route.OpEffort, Session: "h/t-1", ID: "c-7", EffortDelta: "up"}},
 	}
 	lines := wireLines(t, "commands.jsonl")
 	if len(lines) != len(want) {

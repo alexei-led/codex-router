@@ -15,7 +15,8 @@ func TestReplyDiagnosticsSeparateSelectionResponseAndPriceCoverage(t *testing.T)
 		name, response, costModel, source string
 		priced                            bool
 	}{
-		{"response alias priced", low.Model + "-snapshot", low.Model + "-snapshot", "configured-price-estimate", true},
+		{"dated response alias priced", low.Model + "-2026-12-22", low.Model + "-2026-12-22", "configured-price-estimate", true},
+		{"arbitrary suffix stays unpriced", low.Model + "-custom", low.Model + "-custom", "unpriced", false},
 		{"absent response falls back to selection", "", low.Model, "configured-price-estimate", true},
 		{"unknown backend has no coverage", "unknown-backend", "unknown-backend", "unpriced", false},
 	} {

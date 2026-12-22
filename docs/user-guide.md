@@ -157,6 +157,18 @@ Get a [Cloudflare API token](https://dash.cloudflare.com/profile/api-tokens) and
 
 When a key variable or the Cloudflare account ID is unset, the classifier is off for the session. The panel shows `Jev off`, requests keep their model, and pins still work. To send less text to a hosted classifier, lower [`context`](configuration.md#context).
 
+### Ask the Consultant
+
+The Consultant makes one separate, tool-less advice request from text you provide explicitly. It does not attach advice to your current Codex turn or inspect the session or working tree.
+
+Enable and price the adviser in the [`consultant` configuration](configuration.md#consultant), then provide one JSON object on stdin:
+
+```sh
+printf '%s\n' '{"question":"Review this route estimate","evidence":"The candidate changes models after a warm 180K-token prefix."}' | codex-router consult
+```
+
+The command prints advice to stdout with an untrusted-context label and a receipt with estimated or provider-reported usage to stderr. It sends the supplied packet to the configured endpoint. Common credential patterns are masked, and the packet and output are bounded. Review the text before including private material. If the preflight estimate exceeds `maxUsd`, no request is sent. The estimate uses configured list prices and is not an invoice or a guaranteed bill limit.
+
 ### Common changes
 
 ```json
@@ -195,6 +207,14 @@ flowchart LR
 - **Session**: press `s` on the panel's Policy view, or run `codex-router ctl mode cost` (see [ctl](#control-one-session-from-a-shell-ctl)). `default` drops the session's mode. The session keeps its mode across `codex-router resume` and restarts; a new session does not inherit it. An unused session mode is deleted after 30 days. Use means a launcher or brain read it, which happens when the router first sees the thread. A session that runs for more than 30 days without a restart therefore loses its stored mode at the next restart; set it again then.
 
 A mode change does not switch the route at once. The next turns pass the same checks as any switch, a switch back to `balanced` included. They need enough classifier votes and must be worth the cache cost. On the same task they also wait a minimum number of requests and need a passed test, build or lint. One exception keeps each mode on its side of `balanced`: while the mode's move waits, a `quality` route weaker than `balanced`'s, or a `cost` route stronger than it, moves to `balanced`'s route by `balanced`'s usual rule. A physical failure-recovery route is exempt from that shortcut: its move down must pass the full gates. The panel shows the mode and its source at once, for example `cost (session)`, while the route may stay for a few requests. To force a route now, pin a tier. Pins and `/model` picks ignore the mode.
+
+### Choose a routing engine
+
+The engine controls how each classifier answer selects an eligible model and effort. `table` runs the configured routes and the existing switch policy. `shadow` also computes an Auto proposal and shows the comparison in the session detail, while dispatch follows Table. `auto` uses the proposal. It prefers a stronger supported effort on the current model for an ordinary upgrade, then estimates the model move and return cost. A hard upgrade can still use another model. Compatibility, context fit, pins, pauses, and manual picks continue to apply.
+
+The default engine is `table`. Change the focused session from the Policy view with `e`, then choose `1 table`, `2 shadow`, `3 auto`, or `4 default`. The default choice clears a session override. Set it from a shell with `codex-router ctl engine table|shadow|auto|default`. The selected engine and its source appear in Policy. When a recent route has a comparison, the session detail also shows both proposals and any Auto hold reason, cache-loss tokens, or price estimate. When Consultant is configured, it can show the bounded advice cost next to the estimated switching increment. The preview requires an adviser declared above the current model in `routes` and present in the compatible live Codex catalog. The manual command does not have this requirement. Missing prices appear as missing coverage in Usage.
+
+In the session detail, `+` raises the next route's supported effort, `-` lowers it, and `=` cancels the adjustment. A click on the Effort row does the same. The adjustment applies once to the next turn and then clears. A model pin takes precedence and delays the adjustment until the first unpinned turn. The `=` key cancels it. Engine selection and queued effort are held in memory and clear when the router restarts. From a shell, use `codex-router ctl effort up|down|cancel`.
 
 ### Choose models and efforts
 
@@ -293,7 +313,7 @@ The panel first selects the session whose directory is the panel's directory or 
 - **State** always has a glyph: `● on`, `↑ ▂▄▆█` (a repeated failure holds a higher tier, drawn as its meter), `‖ paused`, `◐ manual` (you picked a model with `/model`), `? unknown` (a restarted brain holds the route until the next reply), `! state lost` (the brain could not read its saved pauses and pins, so the home is paused until `P` resumes it), `✕ disconnected`.
 - **`○ waiting for the first prompt`**: a router is running, but its Codex has not sent a prompt yet. It has no session to select. It shows under its home with the directory it was started in, or `brain` for a home's brain.
 - **Detail**: the title line shows the session's mode and its source, for example `cost (session)`. Below it, the tier meter, activity and route (`▂▄▆█  debug → gpt-6.2-sol · high`). The reason appears to the right, led by a glyph: `↑` stronger, `↓` cheaper, `=` stays, `…` waits, `!` fault, `⏵` pin, `○` off. Below it, the evidence shows the classifier's score for the tier, goal, phase and effective route activity when a phase is available, then the support the policy weighed (`Jev gave stronger tiers 88% (needs 82%)`). With the classifier off the chip reads `PINS ONLY` and the evidence line gives the exact reason, for example the unset key variable. Other chips: `KEPT` (a decision that left Codex's model in place), `PAUSED`, `MANUAL`, `STATE LOST`.
-- **Pin** buttons, one per tier, each with its meter and name. `▶` marks the tier in use and the pinned tier is reversed. A narrow panel keeps the meters and drops the names. **Session**: replies, switches, the cost against no routing (`−$0.84 (−31%) vs no routing · ≈ list price`) and the strip of routed replies, one cell per `N` replies. Minus is cheaper, plus is dearer. **No routing** is the model Codex asked for on each reply, priced on the same tokens. A `/model` change can make that model differ across replies, so the panel does not imply one model for the whole session. A dollar total appears only when prices cover every eligible reply; otherwise the panel says `N of M replies not priced · no total` and hides the partial subtotal. The figures cover main-thread replies. Subagents and compaction pass through unrouted and are not counted. **Context** and **Cache**: how full the smallest window is and prompt-cache reuse. **Notes**: things to act on, each naming where you change it.
+- **Pin** offers one button per tier. `▶` marks the tier in use. **Effort** queues an adjustment for the next turn. **Session** shows replies, route changes, and the estimated difference from the native route when both price schedules cover the replies. Its strip shows one cell per group of replies. **Context** and **Cache** show window use and prompt-cache reuse. **Notes** point to things you can check or change.
 
 At 120 columns or wider, the list and detail sit side by side. An accent bar `▎` marks the focused side:
 
@@ -308,13 +328,13 @@ At 120 columns or wider, the list and detail sit side by side. An accent bar `�
 - **Routes**: the tier routes in the session's mode. Press `r` to inspect effective model and effort for the generic route and each activity. The table has a row per activity and a cell per tier. Each cell names its source: `mode tier` or `mode activity` for explicit mode targets, `activity override` for an explicit `activities` cell, `built-in` for a shipped preference, `inherited` when the activity uses its generic route, `mode transform` for a custom mode rule, or `balanced`. If the configured preference fails a compatibility, effort or context check, the cell shows that preference and the route selected in its place. Candidate fit is unverified without a measured context window. A pending pin previews balanced targets. The decision detail shows the route selected for the last request. The section also shows the compatibility group, incompatible models, unknown catalog entries and an unavailable catalog.
 - **Switching**: the votes and the score each needs for going up and down (`up after 2 votes at score ≥ 0.65`), the minimum dwell, the escalation hold, the review interval and the score for a jump. The score is the share of the classifier's probability behind the move. A switch that costs cache raises the bar.
 
-**Usage** shows the cost against no routing, counts (replies, switches, cache reuse, the last switch), and replies by tier and activity as block bars. When pricing coverage is incomplete, it shows `N of M replies not priced · no total` instead of a dollar subtotal. Every dollar figure is a list-price estimate, marked `≈`. Your ChatGPT plan is billed by usage limits, not dollars, so none of it is a bill.
+**Usage** shows replies, cache reuse, route changes and replies by tier and activity. It tracks coverage for routed pricing and the native baseline independently. A missing baseline rate can suppress the comparison while leaving a routed estimate available. Every dollar figure is a list-price estimate, marked `≈`. Your ChatGPT plan accounts for usage limits separately.
 
 For dollars, Codex's own `/status` shows its token usage.
 
-The headline is the signed difference: `−$0.84 (−31%)` means routing cost less than no routing, `+$0.29 (+11%)` means more. **Per reply** sums the cheaper and the dearer replies before netting them, so both stay visible when they cancel out. Amounts show two decimals. A nonzero amount under one cent shows `<$0.01`, so a small cost never reads as none.
+The Usage row shows the routed-model list-price estimate. When both sides have complete coverage, the Compared row shows the signed difference: `−$0.84 (−31%)` means routing cost less than no routing, `+$0.29 (+11%)` means more. Otherwise the Coverage row describes the missing prices or usage. **Per reply** sums the cheaper and the dearer replies before netting them, so both stay visible when they cancel out. Amounts show two decimals. A nonzero amount under one cent shows `<$0.01`, so a small cost never reads as none.
 
-The routed estimate uses the model reported by the backend, with the requested model as fallback when the backend omits it. Both estimates use the reply's observed uncached input, cached input and output tokens, including reasoning. They compare model prices, not task quality or ROI. They do not simulate the tokens or cache hits another model or reasoning effort would have used. A higher effort on the same model has the same token prices and therefore shows no price difference in this comparison. A more capable model can cost more; this accounting does not change routing decisions.
+The routed estimate uses the model reported by the backend, with the sent model as fallback when the backend omits it. Both estimates apply rates to the reply's observed uncached input, cached input and output tokens, including reasoning. They do not predict the token count or cache hits of another route. Effort changes are counted separately from physical model switches.
 
 ![Router panel, Usage view: the signed cost against no routing, the cheaper and dearer totals, counts, and replies by tier and activity as bars](images/router-tui-usage.svg)
 
@@ -444,6 +464,9 @@ Then approve the hooks in Codex's hook review. Keep the command string stable, b
 ```sh
 codex-router ctl status|pause|resume|pin [--home PATH] [--cwd DIR] [--tier TIER]
 codex-router ctl mode cost|balanced|quality|default [--home PATH] [--cwd DIR]
+codex-router ctl engine table|shadow|auto|default [--home PATH] [--cwd DIR]
+codex-router ctl effort up|down|cancel [--home PATH] [--cwd DIR]
+codex-router report [--session ID|LABEL] [--output PATH]
 ```
 
 `ctl` shows or changes one session's routing, with no panel. The Codex plugin's skill uses it. It picks the session of `$CODEX_THREAD_ID`, which Codex sets for its shell commands. If that id is set but is not listed for the selected home, `ctl` fails instead of falling back to a session that shares the working directory. Outside Codex, it picks the session in the deepest directory that equals or contains `--cwd` (default: the current directory), in `--home` (default `$CODEX_HOME`, else `~/.codex`).
@@ -453,8 +476,14 @@ codex-router ctl mode cost|balanced|quality|default [--home PATH] [--cwd DIR]
 - `pause` and `resume` act on that session only.
 - `pin --tier medium` routes its next turn on that tier. The tier is `micro`, `low`, `medium` or `high`.
 - `mode cost` sets the session's mode; `mode default` drops it. Put the mode right after `mode`, before any flag.
+- `engine shadow` compares the current route with Auto; `engine auto` selects Auto. `engine default` drops the session's engine override.
+- `effort up` or `effort down` adjusts one supported effort on the next turn. `effort cancel` clears the adjustment.
 
 When several sessions match, `ctl` lists them and exits with 2. For a home pause or other sessions, use the panel.
+
+`report` reads one live session's summary. Omit `--session` when one session is listed, or select by ID, unique prefix or label. By default it writes JSON to stdout. `--output PATH` creates a new file with mode `0600` and refuses to replace a file at that path. The summary contains aggregate routing and pricing counters plus recent reason counts. It omits session IDs, model names, prompt and tool text, and provider error text. Add `--trace` for a bounded comparison of retained decisions. It uses stable model aliases and includes reasons, candidates, fit-related holds, cache and price estimates. It does not include classifier probabilities, evidence text, timestamps or full session history.
+
+`consult` takes one JSON object from stdin with `question` and optional `evidence`. It sends only this explicit packet to the separately configured adviser and prints labelled, untrusted advice plus a usage receipt. The answer is not attached to a Codex turn. Review it before including any private information.
 
 ### Proxy only, for `codex exec`
 
@@ -677,7 +706,7 @@ When a new run log opens, the launcher best-effort retains the newest 40 regular
 
 Each `route decision` line names the tier, activity, reason, the selected route (`model`, `effort`), the request's `requestedModel` and `requestedEffort`, the session's `mode` and `modeSource`, the tier the classifier answered (`classified`), and separate `goal`, `phase` and `effectiveActivity` labels. A decision is selection, not proof that the proxy transmitted it: the proxy can still forward the original request if rewriting fails or the deadline expires. Its debug `rewrite` event records the prepared body's model and effort.
 
-For a matched routed reply, debug `route reply` events distinguish `requestedModel`/`requestedEffort`, `selectedModel`/`selectedEffort`, and `responseModel` from the response body. They also identify `costModel`, the no-routing `costBaselineModel`, and `priceSource`: `configured-price-estimate` only when both models have complete prices, otherwise `unpriced`. An absent response model falls back to the selected model for accounting; a known priced response alias uses its own tariff. Response-body identity is not independent backend attestation. Served reasoning effort is not observed. These estimates cover routed main-thread replies, not delegated tasks, external acceptance, invoices or subscription quotas.
+For a matched routed reply, debug `route reply` events distinguish the original request, the router's selection, the route sent by the proxy, and `responseModel` from the response body. Pricing records include the routed and native baseline models and whether each has a configured rate. Served reasoning effort is unavailable from the completion. Terminal outcomes distinguish provider errors, client cancellation, upstream I/O errors and streams that ended without completion.
 
 Session modes live next to the logs, one file per thread: `<state>/codex-router/modes/<home id>/<thread id>.json` (directory `0700`, file `0600`). A launcher or brain deletes those not read for 30 days when it starts.
 

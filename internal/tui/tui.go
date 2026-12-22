@@ -29,6 +29,9 @@ var Tabs = []Tab{TabSessions, TabPolicy, TabUsage}
 // then default, which clears the session's override.
 var Modes = append(append([]config.RoutingMode(nil), config.RoutingModes...), route.ModeDefault)
 
+// Engines lists operator choices in the engine popover.
+var Engines = append([]route.EnginePreference(nil), route.EnginePreferences...)
+
 // Options configure Run. Socket, when set, shows that one endpoint and
 // skips the registry; else the panel watches the registry dir Registry.
 // Session, when set, locks the panel to that session id; else it shows all.

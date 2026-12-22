@@ -55,8 +55,14 @@ func Parse(body []byte) (*Request, error) {
 	}
 
 	if m, ok := lookup(top, keyReasoning); ok {
-		if r.Effort, err = parseEffort(body, m); err != nil {
+		if r.Effort, r.PersistentReasoning, err = parseReasoning(body, m); err != nil {
 			return nil, err
+		}
+	}
+	if m, ok := lookup(top, "service_tier"); ok {
+		var tier string
+		if json.Unmarshal(body[m.start:m.end], &tier) == nil {
+			r.ServiceTier = knownServiceTier(tier)
 		}
 	}
 
@@ -74,30 +80,48 @@ func Parse(body []byte) (*Request, error) {
 	return r, nil
 }
 
-func parseEffort(body []byte, reasoning member) (config.Effort, error) {
+func knownServiceTier(tier string) string {
+	switch tier {
+	case "", "auto", "default", "standard", "fast", "priority", "flex", "scale", "batch", "ultrafast":
+		return tier
+	default:
+		return "other"
+	}
+}
+
+func parseReasoning(body []byte, reasoning member) (config.Effort, bool, error) {
 	switch body[reasoning.start] {
 	case 'n':
-		return "", nil
+		return "", false, nil
 	case '{':
 	default:
-		return "", errors.New("responses: reasoning is not an object")
+		return "", false, errors.New("responses: reasoning is not an object")
 	}
 	inner, err := members(body, reasoning.start)
 	if err != nil {
-		return "", err
+		return "", false, err
+	}
+	persistent := false
+	if experimental, ok := lookup(inner, "experimental"); ok && body[experimental.start] == '{' {
+		fields, err := members(body, experimental.start)
+		if err != nil {
+			return "", false, err
+		}
+		p, ok := lookup(fields, "persistent")
+		persistent = ok && body[p.start] != 'n'
 	}
 	m, ok := lookup(inner, keyEffort)
 	if !ok {
-		return "", nil
+		return "", persistent, nil
 	}
 	var effort *string
 	if err := json.Unmarshal(body[m.start:m.end], &effort); err != nil {
-		return "", errors.New("responses: reasoning.effort is not a string")
+		return "", false, errors.New("responses: reasoning.effort is not a string")
 	}
 	if effort == nil {
-		return "", nil
+		return "", persistent, nil
 	}
-	return config.Effort(*effort), nil
+	return config.Effort(*effort), persistent || *effort == "persistent", nil
 }
 
 type wireItem struct {

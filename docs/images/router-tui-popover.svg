@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 789 617" width="789" height="617" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 789 674" width="789" height="674" role="img" aria-labelledby="title desc">
   <title id="title">codex-router panel, pin popover</title>
   <desc id="desc">Sample data. The Sessions view after p: a small box under the pin row offers 1 micro, 2 low, 3 medium, 4 high and 0 none, each with its tier meter. The footer lists only the keys that work now.</desc>
   <style>text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace; font-size: 13px; }</style>
-  <rect width="789" height="617" rx="8" fill="#14171f"/>
-  <rect x="0.5" y="0.5" width="788" height="616" rx="8" fill="none" stroke="#2e3340"/>
+  <rect width="789" height="674" rx="8" fill="#14171f"/>
+  <rect x="0.5" y="0.5" width="788" height="673" rx="8" fill="none" stroke="#2e3340"/>
   <text x="16.0" y="28.0" fill="#e5e510" font-weight="700" xml:space="preserve">SAMPLE DATA</text>
   <text x="101.8" y="28.0" fill="#d0d0d0" xml:space="preserve">  Illustrates routing; savings shown are not measured.</text>
   <text x="16.0" y="66.0" fill="#d0d0d0" font-weight="700" xml:space="preserve">codex-router</text>
@@ -105,31 +105,51 @@
   <text x="491.8" y="408.0" fill="#878787" xml:space="preserve"> none</text>
   <text x="538.6" y="408.0" fill="#87afff" xml:space="preserve">│</text>
   <text x="94.0" y="427.0" fill="#87afff" xml:space="preserve">╰────────────────────────────────────────────────────────╯</text>
-  <text x="16.0" y="446.0" fill="#d0d0d0" xml:space="preserve"> Notes    cache reuse 64% after 19 switches; switches wrote 612K uncached tokens · see Policy</text>
-  <text x="16.0" y="465.0" fill="#d0d0d0" xml:space="preserve">          context guard kept 3 steps on a larger window · see Policy</text>
-  <text x="16.0" y="484.0" fill="#d0d0d0" xml:space="preserve"> Recent   </text>
-  <text x="94.0" y="484.0" fill="#878787" xml:space="preserve">18:42  </text>
-  <text x="148.6" y="484.0" fill="#d75f87" xml:space="preserve">▂▄▆█   </text>
-  <text x="203.2" y="484.0" fill="#d0d0d0" xml:space="preserve">gpt-6.2-sol · high</text>
-  <text x="343.6" y="484.0" fill="#878787" xml:space="preserve"> · ↑ repeated failure, edit between</text>
-  <text x="94.0" y="503.0" fill="#878787" xml:space="preserve">18:41  </text>
-  <text x="148.6" y="503.0" fill="#d7af5f" xml:space="preserve">▂▄▆    </text>
-  <text x="203.2" y="503.0" fill="#d0d0d0" xml:space="preserve">gpt-6.2-sol · medium</text>
-  <text x="359.2" y="503.0" fill="#878787" xml:space="preserve"> · = classifier agrees</text>
-  <text x="94.0" y="522.0" fill="#878787" xml:space="preserve">18:40  </text>
-  <text x="148.6" y="522.0" fill="#d7af5f" xml:space="preserve">▂▄▆    </text>
-  <text x="203.2" y="522.0" fill="#d0d0d0" xml:space="preserve">gpt-6.2-sol · medium</text>
-  <text x="359.2" y="522.0" fill="#878787" xml:space="preserve"> · = classifier agrees</text>
-  <text x="94.0" y="541.0" fill="#878787" xml:space="preserve">18:38  </text>
-  <text x="148.6" y="541.0" fill="#d7af5f" xml:space="preserve">▂▄▆    </text>
-  <text x="203.2" y="541.0" fill="#d0d0d0" xml:space="preserve">gpt-6.2-sol · medium</text>
-  <text x="359.2" y="541.0" fill="#878787" xml:space="preserve"> · = classifier agrees</text>
-  <text x="94.0" y="560.0" fill="#878787" xml:space="preserve">18:38  </text>
+  <text x="16.0" y="446.0" fill="#d0d0d0" xml:space="preserve"> Session  144 replies</text>
+  <text x="179.8" y="446.0" fill="#878787" xml:space="preserve"> · </text>
+  <text x="203.2" y="446.0" fill="#d0d0d0" xml:space="preserve">19 switches</text>
+  <text x="289.0" y="446.0" fill="#878787" xml:space="preserve"> · </text>
+  <text x="312.4" y="446.0" fill="#5fd7af" xml:space="preserve">−$1.18 (−22%)</text>
+  <text x="413.8" y="446.0" fill="#d0d0d0" xml:space="preserve"> vs no routing</text>
+  <text x="523.0" y="446.0" fill="#878787" xml:space="preserve"> · ≈ list price</text>
+  <text x="94.0" y="465.0" fill="#d7af5f" xml:space="preserve">▆▆▆▆▆▆▆▆▆</text>
+  <text x="164.2" y="465.0" fill="#5fafd7" xml:space="preserve">▄▄▄▄▄</text>
+  <text x="203.2" y="465.0" fill="#d7af5f" xml:space="preserve">▆▆▆▆▆▆</text>
+  <text x="250.0" y="465.0" fill="#5fd7af" xml:space="preserve">▂▂</text>
+  <text x="265.6" y="465.0" fill="#5fafd7" xml:space="preserve">▄▄▄▄</text>
+  <text x="296.8" y="465.0" fill="#d7af5f" xml:space="preserve">▆▆▆▆</text>
+  <text x="328.0" y="465.0" fill="#d75f87" xml:space="preserve">██████</text>
+  <text x="374.8" y="465.0" fill="#878787" xml:space="preserve">  4 replies per cell</text>
+  <text x="16.0" y="484.0" fill="#d0d0d0" xml:space="preserve"> Context  █░░░░░░░░░ 10%  </text>
+  <text x="218.8" y="484.0" fill="#878787" xml:space="preserve">91K / 828K gpt-6.2-sol</text>
+  <text x="437.2" y="484.0" fill="#d0d0d0" font-weight="700" xml:space="preserve">Cache</text>
+  <text x="476.2" y="484.0" fill="#d0d0d0" xml:space="preserve">  97% last reply</text>
+  <text x="601.0" y="484.0" fill="#878787" xml:space="preserve"> · 64% session</text>
+  <text x="16.0" y="503.0" fill="#d0d0d0" xml:space="preserve"> Notes    cache reuse 64% after 19 switches; switches wrote 612K uncached tokens · see Policy</text>
+  <text x="16.0" y="522.0" fill="#d0d0d0" xml:space="preserve">          context guard kept 3 steps on a larger window · see Policy</text>
+  <text x="16.0" y="541.0" fill="#d0d0d0" xml:space="preserve"> Recent   </text>
+  <text x="94.0" y="541.0" fill="#878787" xml:space="preserve">18:42  </text>
+  <text x="148.6" y="541.0" fill="#d75f87" xml:space="preserve">▂▄▆█   </text>
+  <text x="203.2" y="541.0" fill="#d0d0d0" xml:space="preserve">gpt-6.2-sol · high</text>
+  <text x="343.6" y="541.0" fill="#878787" xml:space="preserve"> · ↑ repeated failure, edit between</text>
+  <text x="94.0" y="560.0" fill="#878787" xml:space="preserve">18:41  </text>
   <text x="148.6" y="560.0" fill="#d7af5f" xml:space="preserve">▂▄▆    </text>
   <text x="203.2" y="560.0" fill="#d0d0d0" xml:space="preserve">gpt-6.2-sol · medium</text>
-  <text x="359.2" y="560.0" fill="#878787" xml:space="preserve"> · ↑ stronger tier</text>
-  <text x="16.0" y="598.0" fill="#87afff" font-weight="700" xml:space="preserve">1-4</text>
-  <text x="39.4" y="598.0" fill="#878787" xml:space="preserve"> pick · </text>
-  <text x="101.8" y="598.0" fill="#87afff" font-weight="700" xml:space="preserve">esc</text>
-  <text x="125.2" y="598.0" fill="#878787" xml:space="preserve"> close</text>
+  <text x="359.2" y="560.0" fill="#878787" xml:space="preserve"> · = classifier agrees</text>
+  <text x="94.0" y="579.0" fill="#878787" xml:space="preserve">18:40  </text>
+  <text x="148.6" y="579.0" fill="#d7af5f" xml:space="preserve">▂▄▆    </text>
+  <text x="203.2" y="579.0" fill="#d0d0d0" xml:space="preserve">gpt-6.2-sol · medium</text>
+  <text x="359.2" y="579.0" fill="#878787" xml:space="preserve"> · = classifier agrees</text>
+  <text x="94.0" y="598.0" fill="#878787" xml:space="preserve">18:38  </text>
+  <text x="148.6" y="598.0" fill="#d7af5f" xml:space="preserve">▂▄▆    </text>
+  <text x="203.2" y="598.0" fill="#d0d0d0" xml:space="preserve">gpt-6.2-sol · medium</text>
+  <text x="359.2" y="598.0" fill="#878787" xml:space="preserve"> · = classifier agrees</text>
+  <text x="94.0" y="617.0" fill="#878787" xml:space="preserve">18:38  </text>
+  <text x="148.6" y="617.0" fill="#d7af5f" xml:space="preserve">▂▄▆    </text>
+  <text x="203.2" y="617.0" fill="#d0d0d0" xml:space="preserve">gpt-6.2-sol · medium</text>
+  <text x="359.2" y="617.0" fill="#878787" xml:space="preserve"> · ↑ stronger tier</text>
+  <text x="16.0" y="655.0" fill="#87afff" font-weight="700" xml:space="preserve">1-4</text>
+  <text x="39.4" y="655.0" fill="#878787" xml:space="preserve"> pick · </text>
+  <text x="101.8" y="655.0" fill="#87afff" font-weight="700" xml:space="preserve">esc</text>
+  <text x="125.2" y="655.0" fill="#878787" xml:space="preserve"> close</text>
 </svg>

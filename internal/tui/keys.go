@@ -22,13 +22,18 @@ type keyMap struct {
 	Toggle      key.Binding
 	Home        key.Binding
 	Mode        key.Binding
+	Engine      key.Binding
+	EffortUp    key.Binding
+	EffortDown  key.Binding
+	EffortClear key.Binding
 	Routes      key.Binding
 	Help        key.Binding
 	Quit        key.Binding
 
 	// PinPick and ModePick are the choices of the open popover.
-	PinPick  key.Binding
-	ModePick key.Binding
+	PinPick    key.Binding
+	ModePick   key.Binding
+	EnginePick key.Binding
 }
 
 var keys = keyMap{
@@ -44,12 +49,17 @@ var keys = keyMap{
 	Toggle:      key.NewBinding(key.WithKeys("space"), key.WithHelp("space", "pause")),
 	Home:        key.NewBinding(key.WithKeys("P"), key.WithHelp("P", "pause home")),
 	Mode:        key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "mode")),
+	Engine:      key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "engine")),
+	EffortUp:    key.NewBinding(key.WithKeys("+"), key.WithHelp("+", "effort up")),
+	EffortDown:  key.NewBinding(key.WithKeys("-"), key.WithHelp("-", "effort down")),
+	EffortClear: key.NewBinding(key.WithKeys("="), key.WithHelp("=", "cancel effort")),
 	Routes:      key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "activity routes")),
 	Help:        key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "help")),
 	Quit:        key.NewBinding(key.WithKeys("q", "ctrl+c"), key.WithHelp("q", "quit")),
 
-	PinPick:  key.NewBinding(key.WithKeys("1", "2", "3", "4", "0"), key.WithHelp("1-4", "pick")),
-	ModePick: key.NewBinding(key.WithKeys("1", "2", "3", "4"), key.WithHelp("1-4", "pick")),
+	PinPick:    key.NewBinding(key.WithKeys("1", "2", "3", "4", "0"), key.WithHelp("1-4", "pick")),
+	ModePick:   key.NewBinding(key.WithKeys("1", "2", "3", "4"), key.WithHelp("1-4", "pick")),
+	EnginePick: key.NewBinding(key.WithKeys("1", "2", "3", "4"), key.WithHelp("1-4", "pick")),
 }
 
 // helpGroup is one titled block of the help overlay.
@@ -61,7 +71,7 @@ type helpGroup struct {
 func (k keyMap) groups() []helpGroup {
 	return []helpGroup{
 		{"Navigate", []key.Binding{k.Up, k.Down, k.Open, k.Back, k.PrevSession, k.NextSession, k.Help, k.Quit}},
-		{"Session", []key.Binding{k.Pin, k.Toggle, k.Mode, k.Routes}},
+		{"Session", []key.Binding{k.Pin, k.Toggle, k.Mode, k.Engine, k.EffortUp, k.EffortDown, k.EffortClear, k.Routes}},
 		{"Pause", []key.Binding{k.Home}},
 		{"Views", []key.Binding{k.Next, k.Prev}},
 	}

@@ -29,8 +29,23 @@ const (
 	OpPause    Op = "pause"
 	OpResume   Op = "resume"
 	OpMode     Op = "mode"
+	OpEngine   Op = "engine"
+	OpEffort   Op = "effort"
 	OpSnapshot Op = "snapshot"
 )
+
+// EnginePreference selects the session's route-selection engine.
+type EnginePreference string
+
+const (
+	EngineDefault EnginePreference = "default"
+	EngineTable   EnginePreference = "table"
+	EngineShadow  EnginePreference = "shadow"
+	EngineAuto    EnginePreference = "auto"
+)
+
+// EnginePreferences lists the operator-selectable routing engines.
+var EnginePreferences = []EnginePreference{EngineTable, EngineShadow, EngineAuto, EngineDefault}
 
 // ModeDefault as Command.Mode clears a session's routing mode override.
 const ModeDefault config.RoutingMode = "default"
@@ -59,12 +74,14 @@ const (
 // empty Scope means the session when Session is set, else the home. Mode is a
 // routing mode or ModeDefault. ID is the caller's, for matching the reply.
 type Command struct {
-	Op      Op                 `json:"op"`
-	Session string             `json:"session,omitempty"`
-	Scope   Scope              `json:"scope,omitempty"`
-	ID      string             `json:"id,omitempty"`
-	Tier    config.Tier        `json:"tier,omitempty"`
-	Mode    config.RoutingMode `json:"mode,omitempty"`
+	Op          Op                 `json:"op"`
+	Session     string             `json:"session,omitempty"`
+	Scope       Scope              `json:"scope,omitempty"`
+	ID          string             `json:"id,omitempty"`
+	Tier        config.Tier        `json:"tier,omitempty"`
+	Mode        config.RoutingMode `json:"mode,omitempty"`
+	Engine      EnginePreference   `json:"engine,omitempty"`
+	EffortDelta string             `json:"effort_delta,omitempty"`
 }
 
 // home reports whether c acts on the whole home.
@@ -104,8 +121,22 @@ type Decision struct {
 	RoutingMode       config.RoutingMode `json:"RoutingMode,omitempty"`
 	RoutingModeSource ModeSource         `json:"RoutingModeSource,omitempty"`
 	// Preferred is present when eligibility forced a different physical route.
-	Preferred         *config.Route   `json:"Preferred,omitempty"`
-	EffectiveActivity config.Activity `json:"EffectiveActivity,omitempty"`
+	Preferred                    *config.Route    `json:"Preferred,omitempty"`
+	EffectiveActivity            config.Activity  `json:"EffectiveActivity,omitempty"`
+	Engine                       EnginePreference `json:"Engine,omitempty"`
+	TableRoute                   *config.Route    `json:"TableRoute,omitempty"`
+	AutoRoute                    *config.Route    `json:"AutoRoute,omitempty"`
+	AutoHold                     string           `json:"AutoHold,omitempty"`
+	AutoCacheLossTokens          int              `json:"AutoCacheLossTokens,omitempty"`
+	AutoMoveUSD                  *float64         `json:"AutoMoveUSD,omitempty"`
+	AutoReturnUSD                *float64         `json:"AutoReturnUSD,omitempty"`
+	AutoEstimateSource           string           `json:"AutoEstimateSource,omitempty"`
+	ConsultantEligible           bool             `json:"ConsultantEligible,omitempty"`
+	ConsultantReason             string           `json:"ConsultantReason,omitempty"`
+	ConsultantAdviceUSD          *float64         `json:"ConsultantAdviceUSD,omitempty"`
+	ConsultantIngestionUSD       *float64         `json:"ConsultantIngestionUSD,omitempty"`
+	ConsultantTotalUSD           *float64         `json:"ConsultantTotalUSD,omitempty"`
+	ConsultantSwitchIncrementUSD *float64         `json:"ConsultantSwitchIncrementUSD,omitempty"`
 }
 
 // Reading is the classifier answer the decision's turn runs on, for display:
@@ -141,25 +172,40 @@ type Switch struct {
 // context guard moved off the policy's tier. Pricing coverage counts the
 // replies with prices for both the routed and per-reply native models.
 type Stats struct {
-	Since                time.Time               `json:"Since"`
-	Replies              int                     `json:"Replies"`
-	Switches             int                     `json:"Switches"`
-	ByTier               map[config.Tier]int     `json:"ByTier"`
-	ByActivity           map[config.Activity]int `json:"ByActivity"`
-	Strip                []config.Tier           `json:"Strip"`
-	RepliesPerCell       int                     `json:"RepliesPerCell"`
-	LastSwitch           *Switch                 `json:"LastSwitch"`
-	CacheReusePct        int                     `json:"CacheReusePct"`
-	LastInputTokens      int                     `json:"LastInputTokens"`
-	LastCachedTokens     int                     `json:"LastCachedTokens"`
-	UncachedSwitchTokens int                     `json:"UncachedSwitchTokens"`
-	FitHeld              int                     `json:"FitHeld"`
-	RoutedUSD            float64                 `json:"RoutedUSD"`
-	BaselineUSD          float64                 `json:"BaselineUSD"`
-	SavingsUSD           float64                 `json:"SavingsUSD"`      // sum of cheaper replies' savings before netting extra costs
-	ExtraUSD             float64                 `json:"ExtraUSD"`        // sum of costlier replies' extra costs
-	PricedReplies        int                     `json:"PricedReplies"`   // replies with prices for both routed and native models
-	EligibleReplies      int                     `json:"EligibleReplies"` // routed replies considered for dollar estimates
+	Since                   time.Time               `json:"Since"`
+	Replies                 int                     `json:"Replies"`
+	Switches                int                     `json:"Switches"`
+	ByTier                  map[config.Tier]int     `json:"ByTier"`
+	ByActivity              map[config.Activity]int `json:"ByActivity"`
+	Strip                   []config.Tier           `json:"Strip"`
+	RepliesPerCell          int                     `json:"RepliesPerCell"`
+	LastSwitch              *Switch                 `json:"LastSwitch"`
+	CacheReusePct           int                     `json:"CacheReusePct"`
+	LastInputTokens         int                     `json:"LastInputTokens"`
+	LastCachedTokens        int                     `json:"LastCachedTokens"`
+	UncachedSwitchTokens    int                     `json:"UncachedSwitchTokens"`
+	FitHeld                 int                     `json:"FitHeld"`
+	RoutedUSD               float64                 `json:"RoutedUSD"`
+	BaselineUSD             float64                 `json:"BaselineUSD"`
+	SavingsUSD              float64                 `json:"SavingsUSD"`                      // sum of cheaper replies' savings before netting extra costs
+	ExtraUSD                float64                 `json:"ExtraUSD"`                        // sum of costlier replies' extra costs
+	PricedReplies           int                     `json:"PricedReplies"`                   // replies with prices for both routed and native models
+	EligibleReplies         int                     `json:"EligibleReplies"`                 // routed replies considered for dollar estimates
+	RoutedPricedReplies     int                     `json:"RoutedPricedReplies,omitempty"`   // routed-model prices available
+	BaselinePricedReplies   int                     `json:"BaselinePricedReplies,omitempty"` // native-model prices available
+	EffortChanges           int                     `json:"EffortChanges,omitempty"`         // observed same-model effort changes between replies
+	ModelSwitches           int                     `json:"ModelSwitches,omitempty"`         // observed model changes between replies
+	ModelReturns            int                     `json:"ModelReturns,omitempty"`          // observed returns to a model after a physical detour
+	CompletedReplies        int                     `json:"CompletedReplies,omitempty"`
+	ProviderErrors          int                     `json:"ProviderErrors,omitempty"`
+	ClientCanceled          int                     `json:"ClientCanceled,omitempty"`
+	UpstreamErrors          int                     `json:"UpstreamErrors,omitempty"`
+	MissingCompletion       int                     `json:"MissingCompletion,omitempty"`
+	UsageUnavailableReplies int                     `json:"UsageUnavailableReplies,omitempty"`
+	LastSentModel           string                  `json:"LastSentModel,omitempty"`
+	LastSentEffort          config.Effort           `json:"LastSentEffort,omitempty"`
+	LastServedModel         string                  `json:"LastServedModel,omitempty"`
+	LastServiceTier         string                  `json:"LastServiceTier,omitempty"`
 }
 
 // FindingKind names what a WORTH A LOOK finding is about, and so where the
@@ -221,8 +267,11 @@ type Snapshot struct {
 	// thread) and RoutingModeSource where it came from. Policy is that mode's;
 	// Routes are that mode's, or balanced's while a pin is pending.
 	// Additive: an older engine sends neither.
-	RoutingMode       config.RoutingMode `json:"RoutingMode,omitempty"`
-	RoutingModeSource ModeSource         `json:"RoutingModeSource,omitempty"`
+	RoutingMode            config.RoutingMode `json:"RoutingMode,omitempty"`
+	RoutingModeSource      ModeSource         `json:"RoutingModeSource,omitempty"`
+	EnginePreference       EnginePreference   `json:"EnginePreference,omitempty"`
+	EnginePreferenceSource ModeSource         `json:"EnginePreferenceSource,omitempty"`
+	PendingEffortDelta     string             `json:"PendingEffortDelta,omitempty"`
 	// ProjectError says why the thread's project file was ignored.
 	ProjectError string `json:"ProjectError,omitempty"`
 }

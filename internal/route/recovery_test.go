@@ -103,3 +103,56 @@ func TestModeChangeFencesAnInFlightClassifier(t *testing.T) {
 		t.Fatal("stale mode advice committed a route")
 	}
 }
+
+func TestEffortControlDoesNotUndoMidTurnRecovery(t *testing.T) {
+	cfg := config.Default()
+	cfg.Mode = config.ModeCost
+	cfg.Policy.ReviewEveryRequests = 0
+	h := newHarness(t, cfg)
+	a := tier(config.TierHigh, 1)
+	h.asker.script(answer(a), answer(continuing(a, 1)))
+	h.apply(Command{Op: OpEffort, Session: "th", EffortDelta: "up"})
+	native := cfg.Routes[config.TierMedium]
+	items := []responses.Item{userMsg(secretPrompt)}
+	m := meta("th", "t1")
+	h.decide(req(native, items...), m)
+	if d := h.last(); d.Route.Model != terra {
+		t.Fatalf("initial route = %+v", d)
+	}
+	h.reply(m, terra, 10000, 0)
+	items = repeatedCheck(items, "recovery")
+	h.decide(req(native, items...), m)
+	recovered := h.last()
+	if recovered.Reason != policy.ReasonEscalation || recovered.Route.Model != sol {
+		t.Fatalf("recovery = %+v", recovered)
+	}
+	items = append(items, userMsg("continue"))
+	h.decide(req(recovered.Route, items...), meta("th", "t2"))
+	if d := h.last(); d.Route != recovered.Route {
+		t.Fatalf("next turn undid recovery: got %+v, want %v", d, recovered.Route)
+	}
+}
+
+func TestAutoCanRecoverFromWeakerModelAtHighTier(t *testing.T) {
+	cfg := config.Default()
+	cfg.Mode = config.ModeCost
+	cfg.Policy.ReviewEveryRequests = 0
+	h := newHarness(t, cfg)
+	a := tier(config.TierHigh, 1)
+	h.asker.script(answer(a))
+	native := cfg.Routes[config.TierMedium]
+	items := []responses.Item{userMsg(secretPrompt)}
+	m := meta("th", "t1")
+	h.decide(req(native, items...), m)
+	if d := h.last(); d.Tier != config.TierHigh || d.Route.Model != terra {
+		t.Fatalf("initial route = %+v", d)
+	}
+	h.reply(m, terra, 10000, 0)
+	h.apply(Command{Op: OpEngine, Session: "th", Engine: EngineAuto})
+	h.apply(Command{Op: OpMode, Session: "th", Mode: config.ModeBalanced})
+	items = repeatedCheck(items, "auto")
+	h.decide(req(native, items...), m)
+	if d := h.last(); d.Reason != policy.ReasonEscalation || d.Route.Model != sol {
+		t.Fatalf("Auto recovery = %+v", d)
+	}
+}

@@ -16,6 +16,7 @@ codex-router · main                      balanced (default) · default · bbbbb
        Jev ▂▄▆█ 18% · no classifier needed · switch ≈ 41K uncached tokens
        hold 2 turns
  Pin      ▂ micro   ▂▄ low   ▂▄▆ medium  ▶▂▄▆█ high               next turn only
+ Effort     [+] up  [-] down  [=] cancel · next turn
  Session  48 replies · 9 switches · −$0.84 (−31%) vs no routing · ≈ list price
           ▄▄▄▄▄▆▆▆▆▆▄▄▄▆▆▆▆▆▆▆▆████▆▆▆▄▄▄▄▄▆▆▆▆▆▆▄▄▄████  1 reply per cell
  Context  █░░░░░░░░░ 16%  44.6K / 272K gpt-6.2-sol
@@ -25,4 +26,5 @@ codex-router · main                      balanced (default) · default · bbbbb
  Recent   18:41  ▂▄▆█   gpt-6.2-sol · high · ↑ repeated failure, edit between
           18:38  ▂▄▆    gpt-6-sol · medium · ↑ stronger tier
 
-↑↓ select · p pin · space pause · P pause home · tab views · q quit · ? help
+↑↓ select · p pin · + effort up · - effort down · = cancel effort · space pause
+P pause home · tab views · q quit · ? help

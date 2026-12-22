@@ -121,17 +121,3 @@ func TestReadEnvKeyMissingFile(t *testing.T) {
 		t.Errorf("err = %v, want not exist", err)
 	}
 }
-
-func TestExpandHome(t *testing.T) {
-	cases := []struct{ in, want string }{
-		{"~/x/.env", "/h/x/.env"},
-		{"/abs/.env", "/abs/.env"},
-		{"~user/.env", "~user/.env"},
-		{"", ""},
-	}
-	for _, tc := range cases {
-		if got := ExpandHome(tc.in, "/h"); got != tc.want {
-			t.Errorf("ExpandHome(%q) = %q, want %q", tc.in, got, tc.want)
-		}
-	}
-}

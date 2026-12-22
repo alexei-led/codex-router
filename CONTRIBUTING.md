@@ -28,6 +28,8 @@ The generator uses the real panel renderer with sample data. Install `rsvg-conve
 
 ## Live checks
 
+Run `go test -tags live ./scripts/live -run TestCodexEngines -v` with Codex CLI on `PATH` to compare Table, Shadow and Auto through the installed App Server. The test uses a temporary Codex home and a loopback provider with synthetic prompts. It requires no sign-in or classifier key.
+
 `scripts/live/stage1.sh` and `scripts/live/stage2.sh` are maintainer harnesses, not installation scripts. They need agterm, Codex and separate test homes under `~/.cache/codex-router-live`. Read their headers before running them. Some commands reset test config files and start or stop user services. Never point them at a normal Codex home.
 
 `scripts/spikes/` holds the probes those harnesses and archived reports use. Historical runs live in [the archive](docs/archive/README.md). They are evidence for the versions tested, not a current compatibility guarantee.

@@ -112,7 +112,8 @@ func (e *Engine) validTier(t config.Tier) bool {
 // settings; resume also ends manual mode. A home resume keeps session pauses
 // and clears a lost intent. A mode applies to the thread's next decision,
 // through its gates. Mode saves the session's mode; every other command but
-// snapshot saves the intent. A panic is logged and returned as an error.
+// snapshot, engine and effort save the intent. Engine and effort are in-memory
+// session controls. A panic is logged and returned as an error.
 func (e *Engine) Apply(c Command) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -133,6 +134,7 @@ func (e *Engine) Apply(c Command) (err error) {
 			m = ""
 		}
 		e.storeMode(c.Session, m)
+	case OpEngine, OpEffort:
 	default:
 		e.persist()
 	}
@@ -217,6 +219,37 @@ func (e *Engine) apply(c Command) ([]Decision, Snapshot, error) {
 		if c.Mode == ModeDefault {
 			th.mode = ""
 		}
+	case OpEngine:
+		if !slices.Contains(EnginePreferences, c.Engine) {
+			return nil, Snapshot{}, fmt.Errorf("engine: unknown preference %q", c.Engine)
+		}
+		th, err := e.session(c)
+		if err != nil {
+			return nil, Snapshot{}, err
+		}
+		if (th.engine == EngineAuto) != (c.Engine == EngineAuto) {
+			th.autoTarget = config.Route{}
+			e.fence(th)
+		}
+		if c.Engine == EngineDefault {
+			th.engine = ""
+		} else {
+			th.engine = c.Engine
+		}
+	case OpEffort:
+		if c.EffortDelta != "up" && c.EffortDelta != "down" && c.EffortDelta != "cancel" {
+			return nil, Snapshot{}, fmt.Errorf("effort: unknown delta %q, want up, down or cancel", c.EffortDelta)
+		}
+		th, err := e.session(c)
+		if err != nil {
+			return nil, Snapshot{}, err
+		}
+		if c.EffortDelta == "cancel" {
+			th.effortDelta = ""
+		} else {
+			th.effortDelta = c.EffortDelta
+		}
+		th.effortVersion++
 	case OpSnapshot:
 	default:
 		return nil, Snapshot{}, fmt.Errorf("unknown op %q", c.Op)
@@ -302,6 +335,7 @@ func (e *Engine) restoreNative(ths ...*thread) []Decision {
 	var out []Decision
 	now := e.now()
 	for _, th := range ths {
+		th.autoTarget = config.Route{}
 		if th.manual || !th.wrote || e.sameSetting(th.lastWritten, th.native) {
 			continue
 		}

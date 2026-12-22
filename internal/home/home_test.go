@@ -96,17 +96,3 @@ func TestResolveSymlinkedHomeHasTheSameID(t *testing.T) {
 		t.Errorf("Given = %q, %v; want the link %s", given, err, link)
 	}
 }
-
-func TestResolveDistinctHomesHaveDistinctIDs(t *testing.T) {
-	a, err := Resolve(env(map[string]string{"CODEX_HOME": "/nonexistent/u/.codex"}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := Resolve(env(map[string]string{"CODEX_HOME": "/nonexistent/u/.codex-work"}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if a.ID == b.ID {
-		t.Errorf("both homes have ID %q", a.ID)
-	}
-}

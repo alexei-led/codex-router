@@ -69,6 +69,7 @@ const (
 	popNone popover = iota
 	popPin
 	popMode
+	popEngine
 )
 
 // view is everything render needs; render is pure over it. Fleet is nil
@@ -568,6 +569,8 @@ func footerBindings(v view) []key.Binding {
 		return []key.Binding{keys.PinPick, described(keys.Back, "close")}
 	case v.popover == popMode:
 		return []key.Binding{keys.ModePick, described(keys.Back, "close")}
+	case v.popover == popEngine:
+		return []key.Binding{keys.EnginePick, described(keys.Back, "close")}
 	}
 	if st != nil && (st.ended || st.focus == "") {
 		return []key.Binding{keys.Quit, keys.Help}
@@ -593,6 +596,12 @@ func footerBindings(v view) []key.Binding {
 		}
 		if v.tab == TabPolicy && !v.snap.ClassifierOff {
 			out = append(out, keys.Mode)
+		}
+		if v.tab == TabPolicy {
+			out = append(out, keys.Engine)
+		}
+		if v.tab == TabSessions {
+			out = append(out, keys.EffortUp, keys.EffortDown, keys.EffortClear)
 		}
 		if v.tab == TabPolicy && len(v.snap.RouteCells) > 0 {
 			if v.routeDetails {
@@ -669,8 +678,22 @@ func pricingCoverage(st route.Stats) []seg {
 	if total == 0 {
 		total = st.Replies
 	}
-	return []seg{dim(fmt.Sprintf("%d of %d replies not priced · no total", total-st.PricedReplies, total))}
+	routed := routedPriceCount(st)
+	baseline := st.BaselinePricedReplies
+	if baseline == 0 && st.RoutedPricedReplies == 0 {
+		baseline = st.PricedReplies
+	}
+	return []seg{dim(fmt.Sprintf("routed %d/%d · baseline %d/%d · paired %d/%d", routed, total, baseline, total, st.PricedReplies, total))}
 }
+
+func routedPriceCount(st route.Stats) int {
+	if st.RoutedPricedReplies > 0 || st.BaselinePricedReplies > 0 {
+		return st.RoutedPricedReplies
+	}
+	return st.PricedReplies
+}
+
+func effortChangeCount(st route.Stats) int { return st.EffortChanges }
 
 // savedParts is routing's cost against no routing, a fragment at a time: the
 // signed difference and what the figure is. "No routing" is the model Codex

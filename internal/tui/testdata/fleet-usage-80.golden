@@ -1,13 +1,15 @@
 codex-router  6 sessions · 2 homes · Jev ready  Sessions  Policy  Usage   ? help
 
 codex-router · main                      balanced (default) · default · bbbbbbbb
- Usage      Routing −$0.84 (−31%) vs no routing · ≈ list price · main thread
+ Usage      ≈ $1.87 routed-model list price · main thread
+ Compared   Routing −$0.84 (−31%) vs no routing · ≈ list price · main thread
             per reply: cheaper −$0.94 · dearer +$0.10
             ≈ $1.87 with routing · ≈ $2.71 with no routing
             plan is limits, not billed · ≈ is list price
 
- Counts     48 replies since 18:12 · 9 switches · cache reuse 97%
-            switches wrote 212K uncached tokens
+ Counts     48 replies since 18:12 · 9 route changes
+            9 model switches · 0 model returns · 0 effort changes
+            cache reuse 97% · switches wrote 212K uncached tokens
             last switch 18:41  ▂▄▆ → ▂▄▆█ · debug (inside a turn)
 
  Tiers      ▂                                     0   0%
