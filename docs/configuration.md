@@ -47,16 +47,17 @@ Because objects merge, `"policy": {"minDwellRequests": 6}` changes one field. Be
 | `modes`       | map mode to policy and route overrides | `cost`, `quality`                                         | Policy fields and optional model/effort targets each mode replaces. See [mode and modes](#mode-and-modes). |
 | `classifier`  | string                            | `jev`                                                        | Key of the active entry in `classifiers`, or `off`.                                             |
 | `classifiers` | map name to classifier            | `jev`, `clef`, `clef-flash`, `clef-omni`, `openai`, `ollama` | Classifier endpoints.                                                                           |
+| `consultant` | object | disabled | Separate, manual tool-less advice endpoint. See [consultant](#consultant). |
 | `context`     | object                            | `recentTurns 6`, `maxTextChars 1200`                         | What the classifier sees.                                                                       |
 | `cache`       | object                            | `ttlMs 300000`, `warmMarginMs 30000`                         | Prompt-cache warmth rule.                                                                       |
-| `proxy`       | object                            | `port 0`, `upstream` unset                                   | Proxy listener and backend.                                                                     |
+| `proxy`       | object                            | `port` 0, `upstream` unset, `cacheDiagnostics` false          | Proxy listener, backend and cache diagnostics.                                                  |
 | `codexBin`    | string                            | `codex` on `PATH`                                            | The Codex executable. Optional.                                                                 |
 
-Tiers, weakest first: `micro`, `low`, `medium`, `high`. Activities: `code`, `debug`, `explore`, `plan`, `review`, `ops`, `docs`. Efforts: `low`, `medium`, `high`, `xhigh`.
+Tiers, weakest first: `micro`, `low`, `medium`, `high`. Activities: `code`, `debug`, `explore`, `plan`, `review`, `ops`, `docs`. Efforts: `low`, `medium`, `high`, `xhigh`, `max`. The live catalog must advertise `max` for the model.
 
 ### routes and activities
 
-A route is `{"model": "<slug>", "effort": "<effort>"}`. An empty `effort` keeps the effort Codex sent. A route's `model` is required in `routes`.
+A route is `{"model": "<slug>", "effort": "<effort>"}`. An empty `effort` keeps the effort Codex sent. A route's `model` is required in `routes`. Use `max` only when the current Codex catalog advertises it for that model. Requests using native `ultra` or persistent reasoning pass through unchanged.
 
 | Tier     | Default model   | Default effort |
 | -------- | --------------- | -------------- |
@@ -85,7 +86,18 @@ All existing confidence, cache, dwell, passed-check, pin, cancellation and eligi
 
 ### prices
 
-`{"input": n, "cachedInput": n, "output": n}`, USD per million tokens, none negative. They drive list-price estimates and the cost mode's cheaper-input model lever, not capability order. Upgrade and downgrade gates order different models by the highest generic tier declaring each model, and one model's efforts by the effort ladder. Models outside that declaration, or at equal rank, remain unordered; a higher tariff is not evidence of a stronger model. The defaults are standard OpenAI list prices, input / cached input / output: `gpt-6.2-sol` 2 / 0.10 / 10, `gpt-6.1-terra` 1 / 0.05 / 5 and `gpt-6-luna` 0.10 / 0.01 / 0.50. They come from the OpenAI pricing page (Standard tier, up to 272K input tokens), checked 2026-11-23. These flat estimates exclude the long-context multiplier (input over 272K tokens), the Fast tier, batch and flex pricing, regional endpoints and cache-write prices. They are not subscription invoices. An entry you name replaces that model's default price; the other default stays. For a complete estimate, price every routed model and every model Codex uses as the native model. A reply is covered only when both its routed and native model have complete, positive prices for all three components; zero or missing components are unpriced. The panel shows dollar totals only when every eligible reply is covered; otherwise it says `N of M replies not priced · no total` and hides the partial subtotal. The panel compares routing with no routing: the model Codex asked for on each reply. A `/model` change can make that model differ over the session, so it is not one model for the whole session. Plan billing is usage limits, so a complete figure is an estimate, not a bill.
+Set `input`, `cachedInput`, and `output` in USD per million tokens. They drive list-price estimates and inform cost mode. The router orders model capability by the generic tier that declares each model, and effort by the supported effort ladder. A price entry you set replaces the entire built-in entry for that model.
+
+| Model | Standard input | Cached input | Output |
+| --- | ---: | ---: | ---: |
+| `gpt-6-luna` | 0.10 | 0.01 | 0.50 |
+| `gpt-6.1-terra` | 1 | 0.05 | 5 |
+| `gpt-6.2-sol` | 2 | 0.10 | 10 |
+| `gpt-6.2-astra`, `gpt-6.3-astra` | 8 | 0.40 | 40 |
+
+The built-in `longContextThreshold` is 272,000 input tokens. Above it, `longInput`, `longCachedInput` and `longOutput` apply to the full request. Input and cached input double, and output increases by 50%. `serviceTiers` maps a reviewed tier to a multiplier, such as `{"fast": 2, "priority": 2, "batch": 0.5}` for Astra. Luna, Terra and Sol use the same multipliers. Only `fast`, `priority` and `batch` can be configured. Other service tiers remain unpriced. Estimates exclude cache writes and regional premiums. Sources are the [OpenAI API list prices](https://developers.openai.com/api/docs/pricing) and [Model Cards revision f51925e](https://github.com/alexei-led/model-cards/tree/f51925e/openai).
+
+The router tracks price coverage for the routed model and the no-routing baseline separately. The latter is Codex's native model at the time of that reply. A comparison requires complete rates on both sides and applies them to the same observed tokens. Missing prices or token usage leave the corresponding figures incomplete. Dollar figures are list-price estimates. Codex plan usage is tracked separately by the provider.
 
 ### policy
 
@@ -239,7 +251,7 @@ Defaults:
 
 | Name         | `api`              | Endpoint                                                                                                 | Model        | `keyEnv`               | Timeout |
 | ------------ | ------------------ | -------------------------------------------------------------------------------------------------------- | ------------ | ---------------------- | ------- |
-| `jev`        | `system-one`       | `https://api.typesafe.ai/v1/systemone`                                                                   | `jev-1.14.0` | `TYPESAFE_API_KEY`     | 1500 ms |
+| `jev`        | `system-one`       | `https://api.typesafe.ai/v1/systemone`                                                                   | `jev-1.16.0` | `TYPESAFE_API_KEY`     | 1500 ms |
 | `clef`       | `system-one`       | `https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/run/@cf/cloudflare/clef`       | `clef`       | `CLOUDFLARE_API_TOKEN` | 3000 ms |
 | `clef-flash` | `system-one`       | `https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/run/@cf/cloudflare/clef-flash` | `clef-flash` | `CLOUDFLARE_API_TOKEN` | 3000 ms |
 | `clef-omni`  | `system-one`       | `https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/run/@cf/cloudflare/clef-omni`  | `clef-omni`  | `CLOUDFLARE_API_TOKEN` | 3000 ms |
@@ -285,7 +297,42 @@ Failure rules: one routing ask gets up to two attempts inside `timeoutMs`. Ollam
 
 A queued ask waits for that single slot. `classifier.Health.QueueWait` records the most recent wait before slot acquisition, and `QueueTimeouts` counts asks whose own deadline expired while queued; a cancelled ask is not counted. The client logs `classifier-queue-timeout` with the wait duration. `Health.Latency` and `Advice.Latency` start after the slot is acquired, so they exclude queue wait. Queue observability does not change the one-slot limit, retries, breaker, or decision behavior.
 
-When a decision fails or times out, that request is forwarded unchanged. The router's decision deadline is the classifier timeout plus 200 ms. Explicit pins and the context guard can still affect other requests while classification is off.
+When a decision fails or times out, that request is forwarded unchanged unless a context-fit fallback or a queued or expiring one-turn effort adjustment applies. The router's decision deadline is the classifier timeout plus 200 ms. Explicit pins and the context guard can still affect other requests while classification is off.
+
+### consultant
+
+The Consultant is a separate, manual, tool-less Responses API call. It sends only the JSON question and evidence supplied to `codex-router consult`. It does not read the current session, conversation history, or files. It is disabled unless `enabled` is `true`. The optional routing preview requires an adviser declared above the current model in `routes` and present in the live Codex catalog with a compatible context window. The manual command has no such requirement.
+
+```json
+{
+  "consultant": {
+    "enabled": true,
+    "endpoint": "https://api.example.com/v1/responses",
+    "model": "adviser-model",
+    "keyEnv": "ADVISER_API_KEY",
+    "envFile": "~/.config/codex-router/.env",
+    "maxUsd": 0.30,
+    "inputUsdPerMillion": 2.0,
+    "outputUsdPerMillion": 10.0
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `enabled` | Enables the explicit manual command. Defaults to `false`. |
+| `endpoint` | Complete Responses API URL. Remote endpoints require HTTPS. HTTP is accepted on loopback for local fixtures. Userinfo, query strings, fragments and credential placeholders are rejected. |
+| `model` | Adviser model sent to the endpoint. |
+| `keyEnv` | Optional environment variable holding the separate adviser credential, sent only as an Authorization bearer header. |
+| `envFile` | Optional private dotenv file for `keyEnv`, absolute or `~/` path. It must not be readable by group or others. |
+| `timeoutMs` | Request timeout, default 30000 ms. |
+| `maxPacketChars` | Maximum scrubbed packet size in characters, default 12000. |
+| `maxOutputTokens` | Requested output token ceiling, default 1500. |
+| `maxUsd` | Positive preflight list-price estimate limit. Required when enabled. |
+| `inputUsdPerMillion` | Positive adviser input price per million tokens. Required when enabled. |
+| `outputUsdPerMillion` | Positive adviser output price per million tokens. Required when enabled. |
+
+The command expects one JSON object on stdin with a non-empty `question` string and an optional `evidence` string. The input is capped at 64 KiB. It masks common credential patterns, labels evidence as untrusted, clips the combined packet and sends `store: false`, `tools: []`, and the configured output limit. The estimate treats every UTF-8 byte in the scrubbed packet, prompt framing and configured maximum output as a token for a conservative preflight. A request above `maxUsd` is skipped before sending. Provider usage, when returned, produces a separate observed list-price estimate. Neither estimate is a bill or a guaranteed spending cap. The advice and receipt are written locally to stdout and stderr. The advice is not attached to an active Codex turn. Manually supplied evidence may contain private code and is sent to the configured endpoint. Credential masking cannot guarantee that all secrets are removed.
 
 ### context
 
@@ -301,6 +348,8 @@ Set both low to send less text to a hosted classifier.
 Codex's prompt cache is per model and ignores effort. A model counts as warm from its last response until `ttlMs - warmMarginMs` has passed. A switch to a cold model writes the whole prefix uncached; that is the tax the policy prices. Need `ttlMs > 0` and `0 <= warmMarginMs < ttlMs`.
 
 ### proxy
+
+`cacheDiagnostics` defaults to `false`. When enabled it writes a `cache-shape` debug record for sampled main-thread completions. A record compares the sent request with the previous completed request on that thread and model. It shows the first changed tracked setting or input item type, the common prefix length in items and cached input tokens. The comparison is limited to 512 input items and requests up to 8 MiB. Request text, tool names, cache keys, content hashes and thread or account identifiers are absent from these records.
 
 `port`: 0 binds any free port once per session and keeps it for the session. A fixed port stops a second session from starting. The listener is always `127.0.0.1`. `codex-router proxy --port N` overrides it. A set-up home ignores it: `codex-router setup` picks the home's port once and stores it in the home's state dir.
 

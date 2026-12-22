@@ -10,10 +10,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/alexei-led/codex-router/internal/catalog"
+	"github.com/alexei-led/codex-router/internal/config"
 	"github.com/alexei-led/codex-router/internal/responses"
 )
 
@@ -58,27 +60,84 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 	meta.RequestID = hex.EncodeToString(requestID[:])
 	ids := []any{"thread", meta.ThreadID, "turn", meta.TurnID, "request", meta.RequestID}
 
-	resp, ok := s.roundTrip(w, r, "/responses", s.rewrite(r.Context(), body, meta), ids)
+	var receipt responses.Receipt
+	sent := s.rewrite(r.Context(), body, meta, &receipt)
+	var cacheSequence uint64
+	if s.opts.CacheDiagnostics && responses.Classify(meta) == responses.KindUserStep {
+		cacheSequence = s.cache.sequence.Add(1)
+	}
+	observe := func(outcome responses.Outcome, status int, served string, u responses.Usage) {
+		observed := meta
+		if responses.Classify(meta) == responses.KindUserStep {
+			r := receipt
+			r.Outcome = outcome
+			observed.Receipt = &r
+		}
+		s.observe(observed, served, u, status)
+	}
+	resp, ok := s.roundTrip(w, r, "/responses", sent, ids)
 	if !ok {
+		outcome := responses.OutcomeUpstreamError
+		if r.Context().Err() != nil {
+			outcome = responses.OutcomeClientCanceled
+		}
+		observe(outcome, 0, "", responses.Usage{})
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	var tee func([]byte)
 	completed := false
-	if resp.StatusCode/100 == 2 {
+	status := resp.StatusCode
+	if status/100 == 2 {
+		failed := false
+		stage := ""
+		defer func() {
+			if completed {
+				return
+			}
+			outcome := responses.OutcomeMissingCompletion
+			switch {
+			case failed:
+				outcome = responses.OutcomeProviderError
+			case stage == stageClient || r.Context().Err() != nil:
+				outcome = responses.OutcomeClientCanceled
+			case stage == stageUpstream:
+				outcome = responses.OutcomeUpstreamError
+			}
+			observe(outcome, status, "", responses.Usage{})
+		}()
+		shape := cacheShapeFor(cacheSequence, sent)
 		sse := &sseSplitter{onEvent: func(ev []byte) {
+			if completed || failed {
+				return
+			}
 			if u, served, ok := responses.UsageFromSSE(ev); ok {
 				completed = true
-				s.observe(meta, served, u, resp.StatusCode)
+				observe(responses.OutcomeCompleted, status, served, u)
+				s.recordCacheShape(meta, shape, served, u)
+			} else {
+				failed = responses.FailedEvent(ev)
 			}
 		}}
-		tee = sse.write
+		s.relay(w, r, resp, resp.Body, sse.write, ids, func() bool { return completed }, func(abort string) { stage = abort })
 	} else {
-		s.observe(meta, "", responses.Usage{}, resp.StatusCode)
+		if status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable {
+			receipt.RetryAfterMillis = retryAfter(resp.Header.Get("Retry-After"), time.Now()).Milliseconds()
+		}
+		observe(responses.OutcomeProviderError, status, "", responses.Usage{})
+		s.relay(w, r, resp, resp.Body, nil, ids, nil, nil)
 	}
-	s.relay(w, r, resp, resp.Body, tee, ids, func() bool { return completed })
 	s.log.Debug("responses", append(ids, "status", resp.StatusCode, "bytes", len(body), "ms", time.Since(start).Milliseconds())...)
+}
+
+func retryAfter(value string, now time.Time) time.Duration {
+	if n, err := strconv.ParseUint(value, 10, 32); err == nil {
+		return time.Duration(n) * time.Second
+	}
+	if when, err := http.ParseTime(value); err == nil {
+		return max(0, when.Sub(now))
+	}
+	return 0
 }
 
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
@@ -101,13 +160,13 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 		}
 		body = io.MultiReader(bytes.NewReader(head), resp.Body)
 	}
-	s.relay(w, r, resp, body, nil, nil, nil)
+	s.relay(w, r, resp, body, nil, nil, nil, nil)
 	s.log.Debug("models", "status", resp.StatusCode)
 }
 
 // rewrite returns the body to send upstream: the Decider's rewrite, or the
 // original bytes on any parse, decision or rewrite failure.
-func (s *Server) rewrite(ctx context.Context, body []byte, meta responses.Meta) []byte {
+func (s *Server) rewrite(ctx context.Context, body []byte, meta responses.Meta, receipt *responses.Receipt) []byte {
 	if s.opts.Decider == nil {
 		return body
 	}
@@ -123,6 +182,14 @@ func (s *Server) rewrite(ctx context.Context, body []byte, meta responses.Meta) 
 		s.log.Warn("parse-error", append(ids, "bytes", len(body))...)
 		return body
 	}
+	receipt.Sent = config.Route{Model: req.Model, Effort: req.Effort}
+	receipt.ServiceTier = req.ServiceTier
+	if req.PersistentReasoning || req.Effort == "ultra" {
+		if notifier, ok := s.opts.Decider.(PassthroughNotifier); ok {
+			notifier.PassThrough(meta)
+		}
+		return body
+	}
 	rw, ok := s.decide(ctx, req, meta, ids)
 	if !ok {
 		return body
@@ -131,6 +198,12 @@ func (s *Server) rewrite(ctx context.Context, body []byte, meta responses.Meta) 
 	if err != nil {
 		s.log.Warn("rewrite-error", ids...)
 		return body
+	}
+	if rw.Model != "" {
+		receipt.Sent.Model = rw.Model
+	}
+	if rw.Effort != "" {
+		receipt.Sent.Effort = rw.Effort
 	}
 	s.log.Debug("rewrite", append(ids, "from", req.Model, "model", rw.Model, "effort", rw.Effort)...)
 	return out
@@ -235,7 +308,7 @@ func cause(err error) error {
 // connection so Codex sees a broken stream, not a clean end. Codex closes the
 // connection right after response.completed, so a client close once completed
 // reports true is a normal end, not an abort.
-func (s *Server) relay(w http.ResponseWriter, r *http.Request, resp *http.Response, body io.Reader, tee func([]byte), ids []any, completed func() bool) {
+func (s *Server) relay(w http.ResponseWriter, r *http.Request, resp *http.Response, body io.Reader, tee func([]byte), ids []any, completed func() bool, onAbort func(string)) {
 	h := w.Header()
 	for k, v := range withoutHop(resp.Header) {
 		h[k] = v
@@ -256,6 +329,9 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request, resp *http.Respon
 	if stage == stageClient && completed != nil && completed() {
 		s.log.Debug("stream-closed-after-completed", append(ids, "path", r.URL.Path)...)
 		return
+	}
+	if onAbort != nil {
+		onAbort(stage)
 	}
 	s.log.Warn("stream-aborted", append(ids, "path", r.URL.Path, "stage", stage)...)
 	if stage == stageUpstream {

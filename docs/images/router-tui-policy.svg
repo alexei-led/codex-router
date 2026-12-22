@@ -23,22 +23,28 @@
   <text x="250.0" y="104.0" fill="#87afff" xml:space="preserve"> quality  </text>
   <text x="328.0" y="104.0" fill="#878787" xml:space="preserve"> default  </text>
   <text x="562.0" y="104.0" fill="#878787" xml:space="preserve">from default · this session</text>
-  <text x="16.0" y="123.0" fill="#d0d0d0" xml:space="preserve"> Classifier </text>
-  <text x="109.6" y="123.0" fill="#5fd7af" xml:space="preserve">● Jev · jev-1.13.0</text>
-  <text x="250.0" y="123.0" fill="#878787" xml:space="preserve"> · </text>
-  <text x="273.4" y="123.0" fill="#d0d0d0" xml:space="preserve">388 ms median</text>
-  <text x="374.8" y="123.0" fill="#878787" xml:space="preserve"> · </text>
-  <text x="398.2" y="123.0" fill="#d0d0d0" xml:space="preserve">0 failures</text>
-  <text x="16.0" y="142.0" fill="#d0d0d0" xml:space="preserve"> Routes     </text>
-  <text x="109.6" y="142.0" fill="#5fd7af" xml:space="preserve">▂      </text>
-  <text x="164.2" y="142.0" fill="#d0d0d0" xml:space="preserve">gpt-6-luna · medium     </text>
-  <text x="351.4" y="142.0" fill="#5fafd7" xml:space="preserve">▂▄     </text>
-  <text x="406.0" y="142.0" fill="#d0d0d0" xml:space="preserve">gpt-6-luna · high       </text>
-  <text x="109.6" y="161.0" fill="#d7af5f" xml:space="preserve">▂▄▆    </text>
-  <text x="164.2" y="161.0" fill="#d0d0d0" xml:space="preserve">gpt-6.1-terra · medium  </text>
-  <text x="351.4" y="161.0" fill="#d75f87" xml:space="preserve">▂▄▆█   </text>
-  <text x="406.0" y="161.0" fill="#d0d0d0" xml:space="preserve">gpt-6.2-sol · high                             </text>
-  <text x="16.0" y="180.0" fill="#878787" xml:space="preserve"> Compatibility unknown · catalog unavailable</text>
+  <text x="16.0" y="123.0" fill="#d0d0d0" xml:space="preserve"> Engine     </text>
+  <text x="109.6" y="123.0" fill="#87afff" xml:space="preserve"> table  </text>
+  <text x="172.0" y="123.0" fill="#87afff" font-weight="700" xml:space="preserve">▶shadow  </text>
+  <text x="242.2" y="123.0" fill="#87afff" xml:space="preserve"> auto  </text>
+  <text x="296.8" y="123.0" fill="#878787" xml:space="preserve"> default  </text>
+  <text x="679.0" y="123.0" fill="#878787" xml:space="preserve">from session</text>
+  <text x="16.0" y="142.0" fill="#d0d0d0" xml:space="preserve"> Classifier </text>
+  <text x="109.6" y="142.0" fill="#5fd7af" xml:space="preserve">● Jev · jev-1.16.0</text>
+  <text x="250.0" y="142.0" fill="#878787" xml:space="preserve"> · </text>
+  <text x="273.4" y="142.0" fill="#d0d0d0" xml:space="preserve">388 ms median</text>
+  <text x="374.8" y="142.0" fill="#878787" xml:space="preserve"> · </text>
+  <text x="398.2" y="142.0" fill="#d0d0d0" xml:space="preserve">0 failures</text>
+  <text x="16.0" y="161.0" fill="#d0d0d0" xml:space="preserve"> Routes     </text>
+  <text x="109.6" y="161.0" fill="#5fd7af" xml:space="preserve">▂      </text>
+  <text x="164.2" y="161.0" fill="#d0d0d0" xml:space="preserve">gpt-6-luna · medium     </text>
+  <text x="351.4" y="161.0" fill="#5fafd7" xml:space="preserve">▂▄     </text>
+  <text x="406.0" y="161.0" fill="#d0d0d0" xml:space="preserve">gpt-6-luna · high       </text>
+  <text x="109.6" y="180.0" fill="#d7af5f" xml:space="preserve">▂▄▆    </text>
+  <text x="164.2" y="180.0" fill="#d0d0d0" xml:space="preserve">gpt-6.1-terra · medium  </text>
+  <text x="351.4" y="180.0" fill="#d75f87" xml:space="preserve">▂▄▆█   </text>
+  <text x="406.0" y="180.0" fill="#d0d0d0" xml:space="preserve">gpt-6.2-sol · high         </text>
+  <text x="616.6" y="180.0" fill="#878787" xml:space="preserve">group of gpt-6.2-sol</text>
   <text x="16.0" y="199.0" fill="#d0d0d0" xml:space="preserve"> Switching  up after 2 votes at score ≥ 0.75</text>
   <text x="359.2" y="199.0" fill="#878787" xml:space="preserve"> · </text>
   <text x="382.6" y="199.0" fill="#d0d0d0" xml:space="preserve">down after 2 votes at ≥ 0.90</text>
@@ -54,18 +60,21 @@
   <text x="109.6" y="275.0" fill="#87afff" font-weight="700" xml:space="preserve">s</text>
   <text x="117.4" y="275.0" fill="#878787" xml:space="preserve"> mode</text>
   <text x="156.4" y="275.0" fill="#878787" xml:space="preserve"> · </text>
-  <text x="179.8" y="275.0" fill="#87afff" font-weight="700" xml:space="preserve">space</text>
-  <text x="218.8" y="275.0" fill="#878787" xml:space="preserve"> pause</text>
-  <text x="265.6" y="275.0" fill="#878787" xml:space="preserve"> · </text>
-  <text x="289.0" y="275.0" fill="#87afff" font-weight="700" xml:space="preserve">P</text>
-  <text x="296.8" y="275.0" fill="#878787" xml:space="preserve"> pause home</text>
-  <text x="382.6" y="275.0" fill="#878787" xml:space="preserve"> · </text>
-  <text x="406.0" y="275.0" fill="#87afff" font-weight="700" xml:space="preserve">tab</text>
-  <text x="429.4" y="275.0" fill="#878787" xml:space="preserve"> views</text>
-  <text x="476.2" y="275.0" fill="#878787" xml:space="preserve"> · </text>
-  <text x="499.6" y="275.0" fill="#87afff" font-weight="700" xml:space="preserve">q</text>
-  <text x="507.4" y="275.0" fill="#878787" xml:space="preserve"> quit</text>
-  <text x="546.4" y="275.0" fill="#878787" xml:space="preserve"> · </text>
-  <text x="569.8" y="275.0" fill="#87afff" font-weight="700" xml:space="preserve">?</text>
-  <text x="577.6" y="275.0" fill="#878787" xml:space="preserve"> help</text>
+  <text x="179.8" y="275.0" fill="#87afff" font-weight="700" xml:space="preserve">e</text>
+  <text x="187.6" y="275.0" fill="#878787" xml:space="preserve"> engine</text>
+  <text x="242.2" y="275.0" fill="#878787" xml:space="preserve"> · </text>
+  <text x="265.6" y="275.0" fill="#87afff" font-weight="700" xml:space="preserve">space</text>
+  <text x="304.6" y="275.0" fill="#878787" xml:space="preserve"> pause</text>
+  <text x="351.4" y="275.0" fill="#878787" xml:space="preserve"> · </text>
+  <text x="374.8" y="275.0" fill="#87afff" font-weight="700" xml:space="preserve">P</text>
+  <text x="382.6" y="275.0" fill="#878787" xml:space="preserve"> pause home</text>
+  <text x="468.4" y="275.0" fill="#878787" xml:space="preserve"> · </text>
+  <text x="491.8" y="275.0" fill="#87afff" font-weight="700" xml:space="preserve">tab</text>
+  <text x="515.2" y="275.0" fill="#878787" xml:space="preserve"> views</text>
+  <text x="562.0" y="275.0" fill="#878787" xml:space="preserve"> · </text>
+  <text x="585.4" y="275.0" fill="#87afff" font-weight="700" xml:space="preserve">q</text>
+  <text x="593.2" y="275.0" fill="#878787" xml:space="preserve"> quit</text>
+  <text x="632.2" y="275.0" fill="#878787" xml:space="preserve"> · </text>
+  <text x="655.6" y="275.0" fill="#87afff" font-weight="700" xml:space="preserve">?</text>
+  <text x="663.4" y="275.0" fill="#878787" xml:space="preserve"> help</text>
 </svg>

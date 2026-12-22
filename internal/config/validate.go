@@ -26,6 +26,9 @@ func (c Config) Validate() error {
 	if err := c.validatePrices(); err != nil {
 		return err
 	}
+	if err := c.Consultant.Validate(); err != nil {
+		return err
+	}
 	if err := c.Policy.validate(); err != nil {
 		return err
 	}
@@ -180,8 +183,20 @@ func (c Config) validateActivities() error {
 func (c Config) validatePrices() error {
 	for _, m := range sortedKeys(c.Prices) {
 		p := c.Prices[m]
-		if p.Input < 0 || p.CachedInput < 0 || p.Output < 0 {
+		if p.Input < 0 || p.CachedInput < 0 || p.Output < 0 ||
+			p.LongInput < 0 || p.LongCachedInput < 0 || p.LongOutput < 0 {
 			return fmt.Errorf("prices.%s: negative price", m)
+		}
+		if p.LongContextThreshold < 0 {
+			return fmt.Errorf("prices.%s.longContextThreshold: cannot be negative", m)
+		}
+		if p.LongContextThreshold > 0 && (p.LongInput <= 0 || p.LongCachedInput <= 0 || p.LongOutput <= 0) {
+			return fmt.Errorf("prices.%s: long-context pricing requires input, cachedInput, and output", m)
+		}
+		for _, tier := range sortedKeys(p.ServiceTiers) {
+			if (tier != "fast" && tier != "priority" && tier != "batch") || p.ServiceTiers[tier] <= 0 {
+				return fmt.Errorf("prices.%s.serviceTiers.%s: want fast, priority, or batch with a positive multiplier", m, tier)
+			}
 		}
 	}
 	return nil

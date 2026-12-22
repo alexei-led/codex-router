@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -246,6 +247,15 @@ func (c *Client) Initialize(ctx context.Context) error {
 	var result json.RawMessage
 	if err := c.call(ctx, MethodInitialize, params, &result); err != nil {
 		return err
+	}
+	var server struct {
+		UserAgent string `json:"userAgent"`
+	}
+	if json.Unmarshal(result, &server) == nil {
+		first, _, _ := strings.Cut(server.UserAgent, " ")
+		if _, version, ok := strings.Cut(first, "/"); ok && version != "" && len(version) <= 48 {
+			c.log.Info("app-server-initialized", "codex_version", version)
+		}
 	}
 	return c.write(ctx, message{Method: MethodInitialized})
 }

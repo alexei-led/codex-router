@@ -76,7 +76,10 @@ Usage:
   codex-router service ensure|status [--home PATH]   start or check a home's service units
   codex-router ctl status|pause|resume|pin [--home PATH] [--cwd DIR] [--tier TIER]
   codex-router ctl mode cost|balanced|quality|default [--home PATH] [--cwd DIR]
-                                                     show or change one session's routing
+  codex-router ctl engine table|shadow|auto|default [--home PATH] [--cwd DIR]
+  codex-router ctl effort up|down|cancel [--home PATH] [--cwd DIR]
+  codex-router report [--session ID|LABEL] [--output PATH]
+  codex-router [--config PATH] consult                  ask the configured adviser
   codex-router version                               print the version
 
 Global flags:
@@ -96,6 +99,10 @@ starts at a " · " (for example "repo · branch" or a branch name).
 panel otherwise takes clicks on tabs, sessions, pins and modes.
 sessions prints one line per session: id, home, label, mode, route; --json
 prints the full session list with each session's endpoint_id.
+report emits an aggregate summary without session IDs, model names, prompts,
+tool arguments or error text. --output creates a new 0600 file.
+consult reads one JSON object from stdin with a bounded question and optional
+evidence, then writes labelled advice and a redacted receipt.
 doctor checks configuration, private state paths, registry endpoints,
 service status, caches, classifier key availability, logs and runtime dirs.
 It never starts services or reads classifier credential files. --json prints
@@ -239,6 +246,10 @@ func run(ctx context.Context, args, env []string, stdin io.Reader, stdout, stder
 			return c.service(ctx, rest)
 		case "ctl":
 			return c.ctl(rest)
+		case "report":
+			return c.report(rest)
+		case "consult":
+			return c.consult(ctx, g.config, rest)
 		}
 	}
 	return c.launch(g.config, g.rest)
@@ -424,7 +435,7 @@ func unreachable(home string, err error) error {
 }
 
 // ctlOps maps ctl's subcommands to commands; status sends none.
-var ctlOps = map[string]route.Op{"status": "", "pause": route.OpPause, "resume": route.OpResume, "pin": route.OpPin, "mode": route.OpMode}
+var ctlOps = map[string]route.Op{"status": "", "pause": route.OpPause, "resume": route.OpResume, "pin": route.OpPin, "mode": route.OpMode, "engine": route.OpEngine, "effort": route.OpEffort}
 
 // ctl shows or changes the routing of one session of a Codex home, for the
 // plugin's skill, which runs it from a Codex shell command. An explicit
@@ -437,7 +448,7 @@ func (c cli) ctl(args []string) int {
 	}
 	op, known := ctlOps[sub]
 	if !known {
-		return c.usageError(errors.New("ctl: want status, pause, resume, pin or mode"))
+		return c.usageError(errors.New("ctl: want status, pause, resume, pin or mode, engine or effort"))
 	}
 	rest := args[1:]
 	var mode config.RoutingMode
@@ -446,11 +457,29 @@ func (c cli) ctl(args []string) int {
 		m, rest = modeArg(rest)
 		mode = config.RoutingMode(m)
 	}
+	var engine route.EnginePreference
+	if op == route.OpEngine {
+		var value string
+		value, rest = modeArg(rest)
+		engine = route.EnginePreference(value)
+	}
+	var effortDelta string
+	if op == route.OpEffort {
+		var value string
+		value, rest = modeArg(rest)
+		effortDelta = value
+	}
 	fs := flag.NewFlagSet("ctl "+sub, flag.ContinueOnError)
 	cwd := fs.String("cwd", "", "the session's working `dir` (default: the current dir)")
 	tier := new(string)
 	if op == route.OpPin {
 		tier = fs.String("tier", "", "`tier` of the next turn: micro, low, medium or high")
+	}
+	if op == route.OpEngine && !slices.Contains(route.EnginePreferences, engine) {
+		return c.usageError(fmt.Errorf("ctl engine: %q is not table, shadow, auto or default", engine))
+	}
+	if op == route.OpEffort && !slices.Contains([]string{"up", "down", "cancel"}, effortDelta) {
+		return c.usageError(fmt.Errorf("ctl effort: %q is not up, down or cancel", effortDelta))
 	}
 	c, h, code, ok := c.homeFlags(fs, rest, false)
 	if !ok {
@@ -515,7 +544,7 @@ func (c cli) ctl(args []string) int {
 	if op == "" {
 		return c.printSession(s)
 	}
-	cmd := route.Command{Op: op, Session: s.ID, Scope: route.ScopeSession, Tier: config.Tier(*tier), Mode: mode}
+	cmd := route.Command{Op: op, Session: s.ID, Scope: route.ScopeSession, Tier: config.Tier(*tier), Mode: mode, Engine: engine, EffortDelta: effortDelta}
 	if err := sessions.Send(s, cmd); err != nil {
 		return c.fail(fmt.Errorf("ctl %s: %w", sub, err))
 	}
@@ -530,6 +559,10 @@ func (c cli) ctl(args []string) int {
 			break
 		}
 		_, _ = fmt.Fprintf(c.stdout, "%s mode set for %s · applies at the next switch check; a pin applies now\n", mode, s.Label)
+	case route.OpEngine:
+		_, _ = fmt.Fprintf(c.stdout, "%s engine selected for %s\n", engine, s.Label)
+	case route.OpEffort:
+		_, _ = fmt.Fprintf(c.stdout, "next-turn effort adjustment set to %s for %s\n", effortDelta, s.Label)
 	default:
 		_, _ = fmt.Fprintf(c.stdout, "pinned %s for the next turn · %s\n", s.Label, config.Tier(*tier).Meter())
 	}
@@ -569,7 +602,7 @@ func (c cli) proxy(ctx context.Context, configPath string, args []string) int {
 	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	o := launcher.Options{Config: cfg, Env: c.env, Stderr: c.stderr}
+	o := launcher.Options{Config: cfg, Env: c.env, Stderr: c.stderr, Version: version}
 	err = launcher.Serve(ctx, o, func(p int) {
 		_, _ = fmt.Fprintf(c.stdout, "proxy listening on 127.0.0.1:%d; point codex at it with:\n", p)
 		for _, v := range launcher.ProviderOverrides(p) {
@@ -674,14 +707,15 @@ func (c cli) edge(ctx context.Context, configPath string, args []string) int {
 	})
 	defer func() { _ = lc.Close() }()
 	srv := proxy.New(proxy.Options{
-		Addr:          addr,
-		Listener:      ln,
-		Token:         token,
-		Upstream:      cmp.Or(edgeUpstream, cfg.Proxy.Upstream),
-		Decider:       lc,
-		Observer:      lc,
-		Logger:        log,
-		DecideTimeout: cfg.DecideTimeout(),
+		Addr:             addr,
+		Listener:         ln,
+		Token:            token,
+		Upstream:         cmp.Or(edgeUpstream, cfg.Proxy.Upstream),
+		Decider:          lc,
+		Observer:         lc,
+		Logger:           log,
+		DecideTimeout:    cfg.DecideTimeout(),
+		CacheDiagnostics: cfg.Proxy.CacheDiagnostics,
 		Health: func(ctx context.Context) string {
 			if lc.Up(ctx) {
 				return "brain: up"
@@ -693,7 +727,7 @@ func (c cli) edge(ctx context.Context, configPath string, args []string) int {
 	if err != nil {
 		return c.fail(err)
 	}
-	log.Info("edge-ready", "home", h.ID, "port", port, "activated", ln != nil)
+	log.Info("edge-ready", "home", h.ID, "port", port, "activated", ln != nil, "router_version", version)
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	if err := srv.Serve(ctx); err != nil {

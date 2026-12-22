@@ -26,6 +26,7 @@ import (
 // a routing mode's move inside a tier.
 const (
 	ReasonUnavailable     policy.Reason = "unavailable"
+	ReasonAutoHold        policy.Reason = "auto-hold"
 	ReasonMode            policy.Reason = "mode"
 	ReasonModePending     policy.Reason = "mode-pending"
 	ReasonActivityUp      policy.Reason = "activity-up"
@@ -112,6 +113,7 @@ type thread struct {
 	turn       string
 	stepIndex  int
 	turnPinned bool
+	turnFixed  bool // classifier failed, but an effort control fixes the route for this turn
 	turnOff    bool // the classifier failed on the turn's first step, or the turn started held
 	heldTurn   bool // the turn started held: its steps keep the held route
 	advice     *classifier.Advice
@@ -139,9 +141,21 @@ type thread struct {
 	lastWritten config.Route
 	pending     []config.Route // writes not echoed yet
 	footer      config.Route
+	footerAcked bool // current footer confirmed a router write
 
-	paused     bool               // routing paused for this thread alone
-	mode       config.RoutingMode // the session's routing mode override, "" for none
+	paused        bool               // routing paused for this thread alone
+	mode          config.RoutingMode // the session's routing mode override, "" for none
+	engine        EnginePreference   // session route engine; empty uses Table
+	autoTarget    config.Route       // destination deferred by the current Auto route
+	effortDelta   string             // one-turn effort control, empty when clear
+	effortVersion uint64             // distinguishes an update queued during a turn
+	effortBase    config.Route       // unadjusted route after a one-turn effort control
+	effortTurn    string             // turn where the one-turn effort control applies
+
+	expiredEfforts map[config.Route]config.Effort // base efforts for the footer and outstanding writes
+	turnEcho       config.Route                   // settings at turn start, independent of later footer updates
+	turnBase       config.Effort
+
 	project    config.RoutingMode // the mode the project file set at the last turn's start
 	projectErr string             // why the project file was ignored, "" when it was not
 	held       bool               // seeded: keeps its route until a reply measures the cache
@@ -255,14 +269,21 @@ func (e *Engine) resumed(threadID string, r config.Route) (s Snapshot, resync, m
 		e.log.Info("route seeded", "thread", threadID, "tier", th.tier, "model", r.Model, "effort", r.Effort)
 		return Snapshot{}, true, false
 	}
+	previousFooter := th.footer
+	th.footerAcked = th.footerAcked && e.sameSetting(r, th.footer)
 	th.footer = r
 	switch i := th.pendingIndex(r, e.sameSetting); {
 	case i >= 0:
+		th.footerAcked = true
 		th.pending = slices.Clone(th.pending[i+1:])
+		e.pruneExpired(th)
 		return Snapshot{}, true, false
 	case th.manual:
 		th.lastWritten, th.native = r, r
 		return Snapshot{}, false, false
+	case len(th.pending) > 0 && (e.sameSetting(r, previousFooter) || (th.turnBase != "" && e.sameSetting(r, th.turnEcho))):
+		// A reconnect can report the last acknowledged footer before the replacement lands.
+		return Snapshot{}, true, false
 	case e.sameSetting(r, th.lastWritten) || e.sameSetting(r, th.native):
 		return Snapshot{}, true, false
 	}
@@ -276,7 +297,10 @@ func (e *Engine) resumed(threadID string, r config.Route) (s Snapshot, resync, m
 func (e *Engine) pick(th *thread, r config.Route) {
 	e.fence(th)
 	th.manual, th.pending, th.lastWritten, th.native = true, nil, r, r
+	th.footerAcked = false
+	clear(th.expiredEfforts)
 	th.nativePicked = true
+	th.autoTarget = config.Route{}
 	e.log.Info("route manual", "thread", th.id, "model", r.Model, "effort", r.Effort)
 }
 
@@ -302,6 +326,10 @@ type step struct {
 	mode            config.RoutingMode
 	source          ModeSource
 	routeMode       config.RoutingMode
+	engine          EnginePreference
+	effortDelta     string
+	effortVersion   uint64
+	inheritedEffort config.Effort
 	epoch           uint64
 	plans           map[routeKey]routePlan
 	ctx             context.Context
@@ -320,7 +348,12 @@ type routeKey struct {
 	activity config.Activity
 }
 
-func (s *step) sent() config.Effort { return s.req.Effort }
+func (s *step) sent() config.Effort {
+	if s.inheritedEffort != "" {
+		return s.inheritedEffort
+	}
+	return s.req.Effort
+}
 
 // routeIn is mode's target for tier t and activity a, over the catalog's
 // efforts per model.
@@ -486,6 +519,9 @@ func (e *Engine) begin(th *thread, req *responses.Request, m responses.Meta, pro
 	// carry the settings the turn started with, not the seeded ones.
 	seen, newTurn := th.codexTurn != "", th.codexTurn != m.TurnID
 	th.codexTurn = m.TurnID
+	// An adjusted request may arrive even if its settings notification was
+	// lost. Keep recognizing that echo until a different turn setting arrives.
+	repeatedEcho := th.turnBase != "" && !e.sameSetting(original, th.native) && th.expiredEfforts[e.setting(original)] != "" && e.sameSetting(original, th.turnEcho)
 	picked := false
 	switch {
 	case th.native.Model == "":
@@ -495,7 +531,7 @@ func (e *Engine) begin(th *thread, req *responses.Request, m responses.Meta, pro
 			th.held = true
 			e.log.Info("route held unseeded", "thread", th.id, "tier", th.tier, "model", original.Model, "effort", original.Effort)
 		}
-	case seen && newTurn && !th.manual && !th.knows(original):
+	case seen && newTurn && !th.manual && !repeatedEcho && !th.knows(original):
 		// A turn runs on the settings it started with, so only its first
 		// step can show a /model pick. This one catches the picks
 		// thread/settings/updated did not report: the brain was not
@@ -532,6 +568,18 @@ func (e *Engine) begin(th *thread, req *responses.Request, m responses.Meta, pro
 	if first {
 		old, th.review = th.review, nil
 		th.turn, th.stepIndex, th.turnPinned, th.turnOff, th.heldTurn, th.advice = m.TurnID, 0, false, false, false, nil
+		th.turnFixed = false
+		if th.effortTurn != "" && th.effortTurn != m.TurnID {
+			if !th.nativePicked && (th.lastWritten == th.sent || e.sameSetting(original, th.sent)) {
+				e.rememberExpired(th, th.sent)
+			} else {
+				// A manual pick or pause replaced the routed settings. A missed
+				// footer write alone must not replace the policy incumbent.
+				th.sent, th.hasSent = original, true
+				th.tier, th.activity = cellForModel(cfg, original)
+				th.effortBase, th.effortTurn = config.Route{}, ""
+			}
+		}
 		th.retries, th.observedFrom = nil, 0
 	} else if th.turnOff {
 		return nil, e.holdStep(th, original), nil, false
@@ -570,10 +618,20 @@ func (e *Engine) begin(th *thread, req *responses.Request, m responses.Meta, pro
 		}
 	}
 	mode, source := e.routingMode(th)
+	engine := th.engine
+	if engine == "" {
+		engine = EngineDefault
+	}
+	effortDelta := ""
+	effortVersion := th.effortVersion
+	if first {
+		effortDelta = th.effortDelta
+	}
 	st := &step{
 		th: th, meta: m, req: req, fp: fp, cfg: cfg, policy: cfg.Effective(mode), cat: cat, now: now,
 		first: first, original: original, tokens: th.lastTotal, goalAnchor: th.goalAnchor,
 		mode: mode, source: source, routeMode: mode, epoch: th.epoch,
+		engine: engine, effortDelta: effortDelta, effortVersion: effortVersion,
 		opts: facts.Options{
 			RecentTurns:  cfg.Context.RecentTurns,
 			MaxTextChars: cfg.Context.MaxTextChars,
@@ -581,6 +639,18 @@ func (e *Engine) begin(th *thread, req *responses.Request, m responses.Meta, pro
 			VerifiedFrom: th.switchedAt.items,
 			FailureFrom:  th.failureFrom,
 		},
+	}
+	if first {
+		th.turnEcho, th.turnBase = original, ""
+		// Queued writes alone cannot distinguish an echo from a later pick.
+		acknowledged := th.footerAcked && e.sameSetting(original, th.footer)
+		firstEcho := expiredEffortControl(st) && e.sameSetting(original, th.sent)
+		if repeatedEcho || acknowledged || firstEcho {
+			th.turnBase = th.expiredEfforts[e.setting(original)]
+		}
+	}
+	if th.turnBase != "" && e.sameSetting(original, th.turnEcho) {
+		st.inheritedEffort = th.turnBase
 	}
 	if added, ok := req.AddedTokens(th.context); ok && th.contextTotal > 0 {
 		// The measured total already includes the previous output. Counting
@@ -697,6 +767,7 @@ func (e *Engine) bind(th *thread, account string) {
 	}
 	e.fence(th)
 	th.account = account
+	th.autoTarget = config.Route{}
 	th.goalAnchor = ""
 	th.advice, th.awaiting = nil, nil
 	th.turn, th.turnOff = "", false
@@ -730,8 +801,8 @@ func (e *Engine) classify(ctx context.Context, st *step) (advice *classifier.Adv
 }
 
 // decideFirst decides a turn's first step. A classifier failure leaves the
-// whole turn unrouted, unless the request's model cannot hold the thread and
-// the baseline can (plan D6). It returns false, committing nothing, when a
+// whole turn unrouted unless a context-fit fallback or a queued or expiring
+// one-turn effort adjustment must be applied. It returns false, committing nothing, when a
 // pause or a /model pick arrived while the classifier ran: the step was
 // begun before them, and its decision would overwrite the footer they set.
 func (e *Engine) decideFirst(st *step, advice *classifier.Advice, askErr error) (Decision, bool) {
@@ -743,18 +814,49 @@ func (e *Engine) decideFirst(st *step, advice *classifier.Advice, askErr error) 
 		e.abandonLocked(st)
 		return Decision{}, false
 	}
+	if st.effortVersion != th.effortVersion {
+		st.effortDelta = ""
+	}
 	if askErr != nil {
 		th.goalAnchor, th.floor = "", ""
-		if _, fix := e.upward(st); fix {
+		if fallback, fix := e.upward(st); fix {
+			th.turnFixed = true
 			th.reviewedAt = th.requests
-			return e.finish(st, cell{tier: st.cfg.Baseline, reason: policy.ReasonFit, state: th.state}), true
+			c := cell{tier: st.cfg.Baseline, reason: policy.ReasonFit, state: th.state, mode: config.ModeBalanced, route: fallback}
+			c = e.applyTurnEffort(st, c)
+			d := e.finish(st, c)
+			consumeEffortControl(st)
+			return d, true
+		}
+		reason := policy.ReasonError
+		if errors.Is(askErr, errNoClassifier) {
+			reason = policy.ReasonNoClassifier
 		}
 		th.turnOff = true
-		d := e.base(st)
-		d.Tier, d.Route, d.Reason = th.tier, st.original, policy.ReasonError
-		if errors.Is(askErr, errNoClassifier) {
-			d.Reason = policy.ReasonNoClassifier
+		if st.effortDelta != "" {
+			expired := expiredEffortControl(st)
+			base := e.incumbent(st)
+			if th.nativePicked || (th.hasSent && !expired && th.lastWritten != th.sent) {
+				base.route = th.native
+				base.tier, base.activity = cellForModel(st.cfg, base.route)
+			}
+			c := cell{tier: base.tier, activity: base.activity, reason: reason, state: th.state, mode: st.routeMode, route: base.route}
+			c = e.applyTurnEffort(st, c)
+			d := e.finish(st, c)
+			if c.effortControl || expired || st.inheritedEffort != "" {
+				th.turnOff, th.turnFixed = false, true
+			}
+			consumeEffortControl(st)
+			return d, true
 		}
+		if expiredEffortControl(st) || st.inheritedEffort != "" {
+			th.turnOff, th.turnFixed = false, true
+			base := e.incumbent(st)
+			c := cell{tier: base.tier, reason: reason, state: th.state, mode: st.routeMode, route: base.route}
+			return e.finish(st, c), true
+		}
+		d := e.base(st)
+		d.Tier, d.Route, d.Reason = th.tier, st.original, reason
 		d.Why = whyText(d, st.cfg, st.tokens)
 		th.retries = appendCapped(th.retries, retry{st.fp, d}, retriesKept)
 		th.remember(d)
@@ -779,12 +881,19 @@ func (e *Engine) decideFirst(st *step, advice *classifier.Advice, askErr error) 
 		c = cell{tier: *st.pin, reason: policy.ReasonPinned, state: state, mode: st.routeMode}
 		th.turnPinned = true
 	} else {
-		c = e.choose(st, e.incumbent(st), advice, false)
+		c = e.chooseForEngine(st, e.incumbent(st), advice, false)
+	}
+	if st.pin == nil {
+		c = e.applyTurnEffort(st, c)
 	}
 	th.advice = advice
 	th.state = c.state
 	th.reviewedAt = th.requests
-	return e.finish(st, c), true
+	d := e.finish(st, c)
+	if st.pin == nil {
+		consumeEffortControl(st)
+	}
+	return d, true
 }
 
 // decideLater decides a later step of the turn: an arrived review answer, an
@@ -802,6 +911,9 @@ func (e *Engine) decideLater(st *step) (Decision, *review) {
 	if th.floor != "" {
 		cur.activity, cur.opsFloor = th.floor, true
 	}
+	if th.turnFixed {
+		return e.finish(st, cur), nil
+	}
 	reviewed := false
 	if r := th.review; r != nil && r.ready {
 		th.review = nil
@@ -814,18 +926,27 @@ func (e *Engine) decideLater(st *step) (Decision, *review) {
 				copy.Phase = nil
 				advice = &copy
 			}
-			cur = keepTurn(e.choose(st, e.incumbent(st), advice, true), th.state.Turn)
+			cur = keepTurn(e.chooseForEngine(st, e.incumbent(st), advice, true), th.state.Turn)
 			th.state, th.advice, th.observedFrom, th.reviewedAt = cur.state, advice, r.upTo, th.requests
 			reviewed = true
 		}
 	}
 	if !reviewed && !th.turnPinned && st.facts.Failure != nil && st.facts.Failure.Signature != th.state.EscalatedSignature {
-		if c := keepTurn(e.choose(st, e.incumbent(st), nil, true), th.state.Turn); c.reason == policy.ReasonEscalation {
+		if c := keepTurn(e.chooseForEngine(st, e.incumbent(st), nil, true), th.state.Turn); c.reason == policy.ReasonEscalation {
 			cur, th.state = c, c.state
 		}
 	}
 	if !reviewed && !th.turnPinned && cur.reason != policy.ReasonEscalation {
 		cur = e.observedMove(st, cur)
+	}
+	// A new activity can change the label without overriding a user effort
+	// on the same model. Recovery and context fitting still take precedence.
+	if th.effortTurn == st.meta.TurnID && cur.tier == th.tier && cur.route.Model == th.sent.Model && cur.route != th.sent && cur.reason != policy.ReasonEscalation {
+		if cur.autoTarget.Model != "" {
+			cur = keepIncumbent(cur, e.incumbent(st))
+			cur.autoTarget = config.Route{}
+		}
+		cur.route, cur.reason, cur.estimate = th.sent, ReasonContinue, nil
 	}
 	var job *review
 	every := st.policy.ReviewEveryRequests
@@ -834,7 +955,9 @@ func (e *Engine) decideLater(st *step) (Decision, *review) {
 		job = &review{ctx: ctx, cancel: cancel, done: make(chan struct{}), upTo: st.facts.Items, input: st.req.Context()}
 		th.review, th.reviewedAt = job, th.requests
 	}
-	return e.finish(st, cur), job
+	cur = e.applyTurnEffort(st, cur)
+	d := e.finish(st, cur)
+	return d, job
 }
 
 // keepTurn undoes policy.Decide's turn count for a later step: only a turn's
@@ -905,8 +1028,38 @@ func (e *Engine) finish(st *step, c cell) Decision {
 		}
 		return st.routeIn(c.mode, t, activityFor(t))
 	}
+	// A deferred target can still fit at the current tier when a tool
+	// result outgrows the model Auto kept.
+	continuingAuto := st.engine == EngineAuto && !th.turnPinned && th.autoTarget.Model != "" &&
+		c.route == th.sent && c.tier == th.tier && c.mode == th.routeMode
+	if continuingAuto && !e.autoFits(st, c.route) && e.autoFits(st, th.autoTarget) {
+		c.route, c.reason, c.estimate = th.autoTarget, policy.ReasonFit, nil
+	}
 	window := e.window(st, routeFor)
 	d := e.base(st)
+	d.Engine = st.engine
+	if c.tableRoute.Model != "" {
+		d.TableRoute = routePointer(c.tableRoute)
+	}
+	if c.autoRoute.Model != "" {
+		d.AutoRoute = routePointer(c.autoRoute)
+	}
+	d.AutoHold = c.autoHold
+	d.AutoCacheLossTokens = c.autoCacheLoss
+	d.AutoMoveUSD = c.autoMoveUSD
+	d.AutoReturnUSD = c.autoReturnUSD
+	d.AutoEstimateSource = c.autoEstimateSource
+	if c.consultantPreview != nil {
+		preview := c.consultantPreview
+		d.ConsultantEligible = preview.Eligible
+		d.ConsultantReason = preview.Reason
+		if preview.Estimated {
+			d.ConsultantAdviceUSD = floatPointer(preview.AdviceUSD)
+			d.ConsultantIngestionUSD = floatPointer(preview.IngestionUSD)
+			d.ConsultantTotalUSD = floatPointer(preview.TotalUSD)
+			d.ConsultantSwitchIncrementUSD = floatPointer(preview.SwitchIncrementUSD)
+		}
+	}
 	d.Tier, d.Reason, d.Estimate = c.tier, c.reason, c.estimate
 	d.Reading = reading(th.advice)
 	refused := policy.ReasonFit
@@ -961,6 +1114,19 @@ func (e *Engine) finish(st *step, c cell) Decision {
 	if c.mode == config.ModeCost {
 		th.recovering = false
 	}
+	// Compare the policy routes without temporary user effort changes.
+	previousPolicy, nextPolicy := prev, d.Route
+	if expiredEffortControl(st) {
+		previousPolicy = th.effortBase
+	}
+	if c.effortControl && d.Route == c.route {
+		nextPolicy = c.effortBase
+	}
+	if c.autoTarget.Model != "" && d.Route.Model == c.autoRoute.Model && d.Tier == c.tier {
+		th.autoTarget = c.autoTarget
+	} else if nextPolicy != previousPolicy || d.Tier != prevTier || th.routeMode != c.mode || th.turnPinned || st.engine != EngineAuto {
+		th.autoTarget = config.Route{}
+	}
 	th.tier, th.activity, th.routeMode = d.Tier, d.EffectiveActivity, c.mode
 	th.floor = ""
 	if c.opsFloor {
@@ -980,10 +1146,23 @@ func (e *Engine) finish(st *step, c cell) Decision {
 	}
 	th.goalContext = st.req.Context()
 	th.sent, th.hasSent = d.Route, true
+	delete(th.expiredEfforts, e.setting(d.Route))
+	if c.effortControl {
+		th.effortBase, th.effortTurn = c.effortBase, st.meta.TurnID
+	} else if th.effortTurn != "" && (expiredEffortControl(st) || d.Route != prev) {
+		if !st.first && th.effortTurn == st.meta.TurnID {
+			// Recovery may reach the provider before its footer write succeeds.
+			e.rememberExpired(th, prev)
+		}
+		th.effortBase, th.effortTurn = config.Route{}, ""
+	}
 	th.nativePicked = false
 	th.approx = st.tokens
 	th.stepIndex++
 	d.Why = whyText(d, cfg, st.tokens)
+	if c.effortControl {
+		d.Why = "one-turn effort " + st.effortDelta
+	}
 	d.SupportParts = supportParts(d, c.advice, cfg, tax)
 	d.Support = supportLine(d.SupportParts)
 	dd := d
@@ -1054,7 +1233,13 @@ func (e *Engine) usable(st *step, r config.Route) bool {
 	if !st.cat.Compatible(st.original.Model, r.Model) {
 		return false
 	}
+	if st.req.PersistentReasoning && r.Effort != "" {
+		return false
+	}
 	levels := st.cat.Models[r.Model].ReasoningLevels
+	if r.Effort == config.EffortMax {
+		return slices.ContainsFunc(levels, func(l catalog.ReasoningLevel) bool { return l.Effort == r.Effort })
+	}
 	return r.Effort == "" || len(levels) == 0 ||
 		slices.ContainsFunc(levels, func(l catalog.ReasoningLevel) bool { return l.Effort == r.Effort })
 }
@@ -1094,10 +1279,29 @@ func (e *Engine) noteLatency(a *classifier.Advice) {
 }
 
 // knows says Codex may run on r without a /model pick: the route the
-// app-server last reported, one the router wrote, echoed or not, or the
-// thread's native route.
+// app-server last reported, the latest write, or the
+// thread's native route. Older pending writes are evidence only with footer sync.
 func (th *thread) knows(r config.Route) bool {
-	return sameRoute(r, th.footer) || sameRoute(r, th.lastWritten) || sameRoute(r, th.native) || th.pendingIndex(r, sameRoute) >= 0
+	return sameRoute(r, th.footer) || sameRoute(r, th.lastWritten) || sameRoute(r, th.native) || (th.footerAcked && th.pendingIndex(r, sameRoute) >= 0)
+}
+
+// A turn can start before an earlier settings write completes. Keep each
+// expired adjustment while it can still be echoed, including the acknowledged
+// footer when a newer write is pending. The pending write queue is bounded.
+func (e *Engine) rememberExpired(th *thread, r config.Route) {
+	if th.expiredEfforts == nil {
+		th.expiredEfforts = make(map[config.Route]config.Effort)
+	}
+	th.expiredEfforts[e.setting(r)] = th.effortBase.Effort
+	e.pruneExpired(th)
+}
+
+func (e *Engine) pruneExpired(th *thread) {
+	for r := range th.expiredEfforts {
+		if !e.sameSetting(r, th.footer) && th.pendingIndex(r, e.sameSetting) < 0 {
+			delete(th.expiredEfforts, r)
+		}
+	}
 }
 
 // pendingIndex is the first pending write that r matches under same, or -1.
@@ -1116,14 +1320,14 @@ func sameRoute(a, b config.Route) bool {
 // default the catalog lists for the model and no other effort, so a /model
 // pick of another effort is not taken for an echo. Under e.mu.
 func (e *Engine) sameSetting(a, b config.Route) bool {
-	def := e.cat.Current().Models[a.Model].DefaultEffort
-	orDefault := func(x config.Effort) config.Effort {
-		if x == "" {
-			return def
-		}
-		return x
+	return e.setting(a) == e.setting(b)
+}
+
+func (e *Engine) setting(r config.Route) config.Route {
+	if r.Effort == "" && r.Model != "" {
+		r.Effort = e.cat.Current().Models[r.Model].DefaultEffort
 	}
-	return a.Model == b.Model && orDefault(a.Effort) == orDefault(b.Effort)
+	return r
 }
 
 // holdStep keeps a step of a turn that started held on the route the
@@ -1189,7 +1393,7 @@ func (e *Engine) add(key string) *thread {
 	e.threads[key] = e.lru.PushFront(th)
 	for el := e.lru.Back(); el != nil && e.lru.Len() > MaxThreads; {
 		prev := el.Prev()
-		if old := el.Value.(*thread); old != th && !old.hasIntent() {
+		if old := el.Value.(*thread); old != th && !old.hasIntent() && old.engine == "" && old.effortDelta == "" {
 			e.lru.Remove(el)
 			delete(e.threads, old.id)
 			e.ledger.Forget(old.id)
@@ -1232,7 +1436,7 @@ func (e *Engine) Observe(m responses.Meta, served string, u responses.Usage, sta
 		}
 	}()
 	key := threadKey(m)
-	if status < 200 || status > 299 || key == "" {
+	if key == "" || (status < 200 || status > 299) && m.Receipt == nil {
 		return
 	}
 	e.emitSnapshot(e.observe(key, m, served, u))
@@ -1246,11 +1450,23 @@ func (e *Engine) observe(key string, m responses.Meta, served string, u response
 	if th != nil && m.RequestID != th.requestID && (m.RequestID != "" || th.requestID != "") {
 		return e.snapshot(th, now)
 	}
+	receiptMatches := m.Receipt != nil && th != nil && th.awaiting != nil && th.awaiting.TurnID == m.TurnID
+	if m.Receipt != nil && th != nil && m.Receipt.Outcome != responses.OutcomeCompleted {
+		if receiptMatches {
+			th.stats.observed(*m.Receipt, served)
+			th.awaiting = nil
+			th.pendingContext = responses.Context{}
+		}
+		return e.snapshot(th, now)
+	}
 	model := served
 	var d *Decision
 	if th != nil {
 		e.bind(th, m.Account)
 		th.lastActive = now
+		if receiptMatches {
+			th.stats.observed(*m.Receipt, served)
+		}
 		d, th.awaiting = th.awaiting, nil
 		if d != nil && d.TurnID != m.TurnID {
 			d = nil
@@ -1283,18 +1499,49 @@ func (e *Engine) observe(key string, m responses.Meta, served string, u response
 		"responseModel", served, "inputTokens", u.InputTokens, "cachedInputTokens", u.CachedInputTokens, "outputTokens", u.OutputTokens}
 	if d != nil {
 		priced := *d
-		priced.Route.Model = model
-		if _, ok := e.cfg.Prices[served]; ok {
+		sent := d.Route
+		if m.Receipt != nil && m.Receipt.Sent.Model != "" {
+			sent = m.Receipt.Sent
+		}
+		priced.Route = sent
+		if served != "" {
 			priced.Route.Model = served
 		}
-		th.stats.reply(priced, u, now, e.cfg.Prices, th.native.Model)
-		priceSource := "unpriced"
-		if completePrice(e.cfg.Prices[priced.Route.Model]) && completePrice(e.cfg.Prices[th.native.Model]) {
-			priceSource = "configured-price-estimate"
+		pricingModel := priceModel(priced.Route.Model, e.cfg.Prices)
+		pricedForCost := priced
+		pricedForCost.Route.Model = pricingModel
+		requestedServiceTier := ""
+		if m.Receipt != nil {
+			requestedServiceTier = m.Receipt.ServiceTier
+		}
+		serviceTier := requestedServiceTier
+		if u.ServiceTier != "" {
+			serviceTier = u.ServiceTier
+		}
+		th.stats.reply(pricedForCost, u, now, e.cfg.Prices, th.native.Model, serviceTier)
+		routedPriceSource, baselinePriceSource := "unpriced", "unpriced"
+		if u.InputTokens > 0 && completePriceFor(e.cfg.Prices[pricingModel], u.InputTokens, serviceTier) {
+			routedPriceSource = "configured-price-estimate"
+		}
+		if u.InputTokens > 0 && completePriceFor(e.cfg.Prices[th.native.Model], u.InputTokens, serviceTier) {
+			baselinePriceSource = "configured-price-estimate"
+		}
+		pairedPriceSource := "unpriced"
+		if routedPriceSource == "configured-price-estimate" && baselinePriceSource == "configured-price-estimate" {
+			pairedPriceSource = "configured-price-estimate"
 		}
 		attrs = append(attrs, "requestedModel", d.Original.Model, "requestedEffort", d.Original.Effort,
 			"selectedModel", d.Route.Model, "selectedEffort", d.Route.Effort,
-			"costModel", priced.Route.Model, "costBaselineModel", th.native.Model, "priceSource", priceSource)
+			"sentModel", sent.Model, "sentEffort", sent.Effort, "servedModel", served,
+			"pricingModel", pricingModel, "costModel", pricingModel, "costBaselineModel", th.native.Model,
+			"routedPriceSource", routedPriceSource, "baselinePriceSource", baselinePriceSource,
+			"priceSource", pairedPriceSource)
+		if m.Receipt != nil {
+			attrs = append(attrs, "requestedServiceTier", requestedServiceTier, "outcome", m.Receipt.Outcome)
+		}
+		if u.ServiceTier != "" {
+			attrs = append(attrs, "responseServiceTier", u.ServiceTier)
+		}
 	}
 	e.log.Debug("route reply", attrs...)
 	return e.snapshot(th, now)
@@ -1351,7 +1598,14 @@ func threadKey(m responses.Meta) string {
 
 // sameModel allows a dated snapshot slug for the requested model.
 func sameModel(requested, served string) bool {
-	return served == requested || len(served) > len(requested) && served[:len(requested)+1] == requested+"-"
+	if served == requested {
+		return true
+	}
+	if len(served) != len(requested)+1+len("2006-01-02") || served[:len(requested)+1] != requested+"-" {
+		return false
+	}
+	_, err := time.Parse("2006-01-02", served[len(requested)+1:])
+	return err == nil
 }
 
 func (st *step) classifierInput() classifier.Input {

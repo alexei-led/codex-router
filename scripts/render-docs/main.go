@@ -258,6 +258,7 @@ func sampleSnapshot() route.Snapshot {
 	last.Original = solMed
 	last.Rewritten = true
 	last.MidTurn = true
+	last.Engine, last.TableRoute, last.AutoRoute = route.EngineShadow, &solHigh, &solHigh
 	last.Why = "↑ repeated failure, edit between"
 	last.Support = "no classifier needed"
 	last.Reading = &route.Reading{
@@ -285,18 +286,22 @@ func sampleSnapshot() route.Snapshot {
 		At:          now,
 		Mode:        route.ModeOn,
 		RoutingMode: config.ModeBalanced, RoutingModeSource: route.SourceDefault,
+		EnginePreference: route.EngineShadow, EnginePreferenceSource: route.SourceSession,
 		Baseline:        solMed,
 		Footer:          solHigh,
 		FooterSynced:    true,
 		Last:            &last,
 		Recent:          recent,
 		Classifier:      classifier.Health{Latency: 412 * time.Millisecond},
-		ClassifierLabel: "Jev", ClassifierModel: "jev-1.13.0", ClassifierMedian: 388 * time.Millisecond,
+		ClassifierLabel: "Jev", ClassifierModel: cfg.Classifiers[cfg.Classifier].Model, ClassifierMedian: 388 * time.Millisecond,
+		CatalogAvailable: true, CurrentModelKnown: true,
 		Routes: cfg.Routes,
 		Group:  catalog.Group{CompHash: "9f3c1a7e"},
 		Policy: cfg.Effective(config.ModeBalanced),
 		Stats: route.Stats{
 			Since: at(18, 2), Replies: 144, Switches: 19,
+			ModelSwitches: 12, ModelReturns: 4, EffortChanges: 9, CompletedReplies: 144,
+			LastSentModel: solHigh.Model, LastSentEffort: solHigh.Effort, LastServedModel: solHigh.Model,
 			ByTier:           map[config.Tier]int{config.TierHigh: 24, config.TierMedium: 76, config.TierLow: 36, config.TierMicro: 8},
 			ByActivity:       map[config.Activity]int{config.ActivityCode: 53, config.ActivityDebug: 38, config.ActivityExplore: 27, config.ActivityPlan: 9, config.ActivityReview: 7, config.ActivityOps: 6, config.ActivityDocs: 4},
 			Strip:            strip,
@@ -306,14 +311,16 @@ func sampleSnapshot() route.Snapshot {
 			LastInputTokens:  44_000,
 			LastCachedTokens: 42_700,
 			// Switches write uncached tokens; this is what pulls reuse down.
-			UncachedSwitchTokens: 612_000,
-			FitHeld:              3,
-			RoutedUSD:            4.12,
-			BaselineUSD:          5.30,
-			SavingsUSD:           1.38,
-			ExtraUSD:             .20,
-			PricedReplies:        144,
-			EligibleReplies:      144,
+			UncachedSwitchTokens:  612_000,
+			FitHeld:               3,
+			RoutedUSD:             4.12,
+			BaselineUSD:           5.30,
+			SavingsUSD:            1.38,
+			ExtraUSD:              .20,
+			PricedReplies:         144,
+			RoutedPricedReplies:   144,
+			BaselinePricedReplies: 144,
+			EligibleReplies:       144,
 		},
 		ApproxTokens: 91_000,
 		Window:       828_000,

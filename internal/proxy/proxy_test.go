@@ -300,8 +300,14 @@ func TestRewriteForwardsHeadersAndStreams(t *testing.T) {
 		t.Errorf("decider meta carries a secret: %+v", decided)
 	}
 	want := []observation{{meta: decided, served: "gpt-6-luna", usage: wantUsage, status: http.StatusOK}}
-	if got := obs.all(); len(got) != 1 || got[0] != want[0] {
-		t.Errorf("observations = %+v, want %+v", got, want)
+	replies := obs.all()
+	receipt := responses.Receipt{Outcome: responses.OutcomeCompleted, Sent: config.Route{Model: "gpt-6-luna", Effort: config.EffortLow}}
+	if len(replies) != 1 || replies[0].meta.Receipt == nil || *replies[0].meta.Receipt != receipt {
+		t.Fatalf("observations = %+v, want a completed receipt for %+v", replies, receipt.Sent)
+	}
+	replies[0].meta.Receipt = nil
+	if replies[0] != want[0] {
+		t.Errorf("observations = %+v, want %+v", replies, want)
 	}
 }
 
@@ -327,7 +333,7 @@ func BenchmarkRewritePassthrough(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		if got := s.rewrite(context.Background(), body, meta); len(got) != len(body) {
+		if got := s.rewrite(context.Background(), body, meta, &responses.Receipt{}); len(got) != len(body) {
 			b.Fatal("rewrite changed passthrough body length")
 		}
 	}
@@ -588,11 +594,11 @@ func TestUpstreamFailureBeforeResponseIsNotRetried(t *testing.T) {
 					t.Errorf("upstream hits = %d, want %d", got, tt.wantHits)
 				}
 			}
-			wantObs := 0
-			if tt.wantStatus != http.StatusBadGateway {
-				wantObs = 1
+			wantOutcome, upstreamStatus := responses.OutcomeProviderError, tt.wantStatus
+			if tt.wantStatus == http.StatusBadGateway {
+				wantOutcome, upstreamStatus = responses.OutcomeUpstreamError, 0
 			}
-			if got := obs.all(); len(got) != wantObs || (wantObs == 1 && got[0].status != tt.wantStatus) {
+			if got := obs.all(); len(got) != 1 || got[0].status != upstreamStatus || got[0].meta.Receipt == nil || got[0].meta.Receipt.Outcome != wantOutcome {
 				t.Errorf("observations = %+v", got)
 			}
 		})
@@ -763,8 +769,8 @@ func TestUpstreamClosesAfterFirstItem(t *testing.T) {
 	if n := up.hits.Load(); n != 1 {
 		t.Errorf("upstream hits = %d, want 1", n)
 	}
-	if len(obs.all()) != 0 {
-		t.Errorf("observed an incomplete stream: %+v", obs.all())
+	if got := obs.all(); len(got) != 1 || got[0].meta.Receipt == nil || got[0].meta.Receipt.Outcome != responses.OutcomeUpstreamError || got[0].usage != (responses.Usage{}) {
+		t.Errorf("observations = %+v, want one upstream failure without usage", got)
 	}
 	if !strings.Contains(h.logs.String(), `"stage":"upstream"`) {
 		t.Errorf("log lacks stream-aborted stage=upstream:\n%s", h.logs.String())
@@ -820,7 +826,8 @@ func TestClientDisconnectCancelsUpstream(t *testing.T) {
 		case <-time.After(5 * time.Second):
 		}
 	})
-	h := startProxy(t, up.url())
+	obs := make(receiptReceiver, 2)
+	h := startProxy(t, up.url(), func(o *Options) { o.Observer = obs })
 
 	ctx, cancel := context.WithCancel(t.Context())
 	resp, err := http.DefaultClient.Do(newRequest(t, ctx, http.MethodPost, h.base+PathResponses, requestBody))
@@ -837,6 +844,14 @@ func TestClientDisconnectCancelsUpstream(t *testing.T) {
 	case <-cancelled:
 	case <-time.After(3 * time.Second):
 		t.Fatal("upstream request not cancelled after client disconnect")
+	}
+	select {
+	case got := <-obs:
+		if got.meta.Receipt == nil || got.meta.Receipt.Outcome != responses.OutcomeClientCanceled {
+			t.Fatalf("disconnect receipt = %+v", got.meta.Receipt)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("missing disconnect receipt")
 	}
 	if n := up.hits.Load(); n != 1 {
 		t.Errorf("upstream hits = %d, want 1", n)
@@ -995,7 +1010,9 @@ func TestAllowList(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
-			resp, err := http.DefaultClient.Do(newRequest(t, t.Context(), tt.method, h.base+tt.path, nil))
+			req := newRequest(t, t.Context(), tt.method, h.base+tt.path, nil)
+			req.Close = true
+			resp, err := http.DefaultClient.Do(req)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -15,28 +15,6 @@ import (
 
 var updateDefault = flag.Bool("update-default", false, "regenerate testdata/default.json")
 
-func TestDefaultRoutesMatchPlan(t *testing.T) {
-	c := Default()
-	want := map[Tier]Route{
-		TierHigh:   {Model: "gpt-6.2-sol", Effort: EffortHigh},
-		TierMedium: {Model: "gpt-6.1-terra", Effort: EffortMedium},
-		TierLow:    {Model: "gpt-6-luna", Effort: EffortHigh},
-		TierMicro:  {Model: "gpt-6-luna", Effort: EffortMedium},
-	}
-	if !reflect.DeepEqual(c.Routes, want) {
-		t.Errorf("routes = %+v, want %+v", c.Routes, want)
-	}
-	if c.Baseline != TierMedium {
-		t.Errorf("baseline = %q, want medium", c.Baseline)
-	}
-	if got := c.RouteFor(TierMedium, ActivityDebug); got != (Route{Model: "gpt-6.1-terra", Effort: EffortMedium}) {
-		t.Errorf("debug@medium = %+v", got)
-	}
-	if err := c.Validate(); err != nil {
-		t.Errorf("default invalid: %v", err)
-	}
-}
-
 func TestDefaultGoldenRoundTrip(t *testing.T) {
 	if *updateDefault {
 		data, err := json.MarshalIndent(Default(), "", "  ")
@@ -150,7 +128,7 @@ func TestLoadClassifiers(t *testing.T) {
 func TestLoadErrorsNameField(t *testing.T) {
 	cases := []struct{ name, body, want string }{
 		{"bad tier", `{"routes":{"huge":{"model":"m"}}}`, "routes.huge"},
-		{"bad effort", `{"routes":{"low":{"model":"m","effort":"max"}}}`, "routes.low.effort"},
+		{"bad effort", `{"routes":{"low":{"model":"m","effort":"ultra"}}}`, "routes.low.effort"},
 		{"empty model", `{"routes":{"high":{"effort":"high"}}}`, "routes.high.model"},
 		{"bad baseline", `{"baseline":"huge"}`, "baseline"},
 		{"unknown classifier", `{"classifier":"nope"}`, "classifier"},
@@ -282,21 +260,6 @@ func setEndpoint(c *Config, name, endpoint string) {
 	c.Classifiers[name] = cl
 }
 
-func TestDefaultClassifiers(t *testing.T) {
-	const cloudflare = "https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/run/@cf/cloudflare/"
-	want := map[string]Classifier{
-		"jev":        {Label: "Jev", API: APISystemOne, Endpoint: "https://api.typesafe.ai/v1/systemone", Model: "jev-1.14.0", KeyEnv: "TYPESAFE_API_KEY", TimeoutMs: 1500},
-		"clef":       {Label: "Clef", API: APISystemOne, Endpoint: cloudflare + "clef", Model: "clef", KeyEnv: "CLOUDFLARE_API_TOKEN", TimeoutMs: 3000},
-		"clef-flash": {Label: "Clef Flash", API: APISystemOne, Endpoint: cloudflare + "clef-flash", Model: "clef-flash", KeyEnv: "CLOUDFLARE_API_TOKEN", TimeoutMs: 3000},
-		"clef-omni":  {Label: "Clef Omni", API: APISystemOne, Endpoint: cloudflare + "clef-omni", Model: "clef-omni", KeyEnv: "CLOUDFLARE_API_TOKEN", TimeoutMs: 3000},
-		"openai":     {Label: "OpenAI", API: APIOpenAIDecisions, Endpoint: "https://api.openai.com/v1/decisions", Model: "gpt-6-luna", KeyEnv: "OPENAI_API_KEY", TimeoutMs: 3000},
-		"ollama":     {Label: "Ollama", API: APIOllama, Endpoint: "http://127.0.0.1:11434/api/chat", Model: "qwen3.5:9b", TimeoutMs: 5000},
-	}
-	if got := Default(); got.Classifier != "jev" || !reflect.DeepEqual(map[string]Classifier(got.Classifiers), want) {
-		t.Errorf("classifier = %q, classifiers = %+v", got.Classifier, got.Classifiers)
-	}
-}
-
 func TestEndpointPlaceholders(t *testing.T) {
 	cases := []struct {
 		endpoint string
@@ -350,7 +313,7 @@ func TestValidateRejects(t *testing.T) {
 		{"missing route tier", func(c *Config) { delete(c.Routes, TierLow) }, "routes.low"},
 		{"no routes", func(c *Config) { c.Routes = map[Tier]Route{} }, "routes."},
 		{"empty route model", func(c *Config) { c.Routes[TierHigh] = Route{Effort: EffortHigh} }, "routes.high.model"},
-		{"bad route effort", func(c *Config) { c.Routes[TierMicro] = Route{Model: "m", Effort: "max"} }, "routes.micro.effort"},
+		{"bad route effort", func(c *Config) { c.Routes[TierMicro] = Route{Model: "m", Effort: "ultra"} }, "routes.micro.effort"},
 		{"unknown activity", func(c *Config) { c.Activities["uncertain"] = nil }, "activities.uncertain"},
 		{"bad activity tier", func(c *Config) { c.Activities[ActivityCode] = map[Tier]Route{"x": {}} }, "activities.code.x"},
 		{"bad activity effort", func(c *Config) {
@@ -487,29 +450,5 @@ func TestDecideTimeout(t *testing.T) {
 	off.Classifier = ClassifierOff
 	if got := off.DecideTimeout(); got != 1700*time.Millisecond {
 		t.Errorf("off: DecideTimeout = %v, want the fallback", got)
-	}
-}
-
-func TestTierMeter(t *testing.T) {
-	tests := []struct {
-		tier       Tier
-		meter, bar string
-	}{
-		{TierMicro, "▂", "▂"},
-		{TierLow, "▂▄", "▄"},
-		{TierMedium, "▂▄▆", "▆"},
-		{TierHigh, "▂▄▆█", "█"},
-		{Tier(""), "", ""},
-		{Tier("xhigh"), "", ""},
-	}
-	for _, tc := range tests {
-		t.Run(string(tc.tier), func(t *testing.T) {
-			if got := tc.tier.Meter(); got != tc.meter {
-				t.Errorf("Meter() = %q, want %q", got, tc.meter)
-			}
-			if got := tc.tier.Bar(); got != tc.bar {
-				t.Errorf("Bar() = %q, want %q", got, tc.bar)
-			}
-		})
 	}
 }

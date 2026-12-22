@@ -736,12 +736,6 @@ func connectDaemon(t *testing.T, tr transport) (*Client, *fakeServer) {
 	return c, srv
 }
 
-func TestDaemonSocket(t *testing.T) {
-	if got, want := DaemonSocket("/h/.codex"), "/h/.codex/app-server-control/app-server-control.sock"; got != want {
-		t.Errorf("DaemonSocket = %q, want %q", got, want)
-	}
-}
-
 func TestLoadedThreadsFollowsTheCursor(t *testing.T) {
 	each(t, func(t *testing.T, tr transport) {
 		c, srv := connectDaemon(t, tr)

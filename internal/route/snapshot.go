@@ -17,10 +17,14 @@ import (
 // SessionStrip replies' tiers, unmerged.
 type tally struct {
 	Stats
-	lastCell     int
-	cachedTokens int
-	inputTokens  int
-	tail         []config.Tier
+	lastCell      int
+	cachedTokens  int
+	inputTokens   int
+	tail          []config.Tier
+	lastRoute     config.Route
+	hasLastRoute  bool
+	priorRoute    config.Route
+	hasPriorRoute bool
 }
 
 func newTally() tally {
@@ -36,9 +40,9 @@ func (t *tally) switched(s Switch, tax int) {
 	t.UncachedSwitchTokens += tax
 }
 
-// reply records a routed reply. USD sums only replies whose routed and
-// native models are both priced.
-func (t *tally) reply(d Decision, u responses.Usage, at time.Time, prices map[string]config.Price, native string) {
+// reply records a routed reply. Each model's USD estimate is accumulated when
+// its own price is available. Savings and extra cost need both prices.
+func (t *tally) reply(d Decision, u responses.Usage, at time.Time, prices map[string]config.Price, native string, requestedTier ...string) {
 	if t.Since.IsZero() {
 		t.Since = at
 	}
@@ -57,19 +61,99 @@ func (t *tally) reply(d Decision, u responses.Usage, at time.Time, prices map[st
 		t.CacheReusePct = t.cachedTokens * 100 / t.inputTokens
 	}
 	t.EligibleReplies++
-	routed, okR := prices[d.Route.Model]
+	if u.InputTokens <= 0 {
+		t.UsageUnavailableReplies++
+	}
+	serviceTier := ""
+	if len(requestedTier) > 0 {
+		serviceTier = requestedTier[0]
+	}
+	if serviceTier != "" {
+		t.LastServiceTier = serviceTier
+	}
+	routedModel := priceModel(d.Route.Model, prices)
+	routed, okR := prices[routedModel]
 	baseline, okB := prices[native]
-	if okR && okB && completePrice(routed) && completePrice(baseline) {
+	pricedR := u.InputTokens > 0 && okR && completePriceFor(routed, u.InputTokens, serviceTier)
+	pricedB := u.InputTokens > 0 && okB && completePriceFor(baseline, u.InputTokens, serviceTier)
+	if pricedR {
+		t.RoutedPricedReplies++
+		t.RoutedUSD += cost.USDForTier(routed, u, serviceTier)
+	}
+	if pricedB {
+		t.BaselinePricedReplies++
+		t.BaselineUSD += cost.USDForTier(baseline, u, serviceTier)
+	}
+	if pricedR && pricedB {
 		t.PricedReplies++
-		spent, basis := cost.USD(routed, u), cost.USD(baseline, u)
-		t.RoutedUSD += spent
-		t.BaselineUSD += basis
+		spent, basis := cost.USDForTier(routed, u, serviceTier), cost.USDForTier(baseline, u, serviceTier)
 		t.SavingsUSD += max(0, basis-spent)
 		t.ExtraUSD += max(0, spent-basis)
+	}
+	if t.hasLastRoute && d.Route.Model != "" && t.lastRoute.Model != "" {
+		if !samePhysicalModel(d.Route.Model, t.lastRoute.Model) {
+			t.ModelSwitches++
+			if t.hasPriorRoute && samePhysicalModel(d.Route.Model, t.priorRoute.Model) {
+				t.ModelReturns++
+			}
+			t.priorRoute, t.hasPriorRoute = t.lastRoute, true
+		} else if d.Route.Effort != t.lastRoute.Effort {
+			t.EffortChanges++
+		}
+	}
+	t.lastRoute, t.hasLastRoute = d.Route, d.Route.Model != ""
+}
+
+func samePhysicalModel(a, b string) bool { return sameModel(a, b) || sameModel(b, a) }
+
+func priceModel(model string, prices map[string]config.Price) string {
+	if _, ok := prices[model]; ok {
+		return model
+	}
+	for candidate := range prices {
+		if sameModel(candidate, model) {
+			return candidate
+		}
+	}
+	return model
+}
+
+func (t *tally) observed(receipt responses.Receipt, served string) {
+	t.LastSentModel = receipt.Sent.Model
+	t.LastSentEffort = receipt.Sent.Effort
+	t.LastServedModel = served
+	t.LastServiceTier = receipt.ServiceTier
+	switch receipt.Outcome {
+	case responses.OutcomeCompleted:
+		t.CompletedReplies++
+	case responses.OutcomeProviderError:
+		t.ProviderErrors++
+	case responses.OutcomeClientCanceled:
+		t.ClientCanceled++
+	case responses.OutcomeUpstreamError:
+		t.UpstreamErrors++
+	case responses.OutcomeMissingCompletion:
+		t.MissingCompletion++
 	}
 }
 
 func completePrice(p config.Price) bool { return p.Input > 0 && p.CachedInput > 0 && p.Output > 0 }
+
+func completePriceFor(p config.Price, inputTokens int, serviceTier ...string) bool {
+	tier := ""
+	if len(serviceTier) > 0 {
+		tier = serviceTier[0]
+	}
+	if tier != "" && tier != "default" && tier != "standard" {
+		if _, ok := p.ServiceTiers[tier]; !ok {
+			return false
+		}
+	}
+	if p.LongContextThreshold > 0 && inputTokens > p.LongContextThreshold {
+		return p.LongInput > 0 && p.LongCachedInput > 0 && p.LongOutput > 0
+	}
+	return completePrice(p)
+}
 
 // push adds a reply's tier to the strip. A cell holds RepliesPerCell replies
 // and shows the last; past StripCells, pairs of cells merge.
@@ -149,15 +233,17 @@ func (e *Engine) snapshot(th *thread, now time.Time) Snapshot {
 	cfg := e.cfg
 	e.seq++
 	s := Snapshot{
-		Seq:              e.seq,
-		At:               now,
-		Mode:             ModeOn,
-		Baseline:         cfg.RouteFor(cfg.Baseline, ""),
-		FooterSynced:     true,
-		ClassifierLabel:  cfg.Classifiers[cfg.Classifier].Label,
-		ClassifierModel:  cfg.Classifiers[cfg.Classifier].Model,
-		ClassifierMedian: median(e.latencies),
-		Stats:            newTally().Stats,
+		Seq:                    e.seq,
+		At:                     now,
+		Mode:                   ModeOn,
+		Baseline:               cfg.RouteFor(cfg.Baseline, ""),
+		FooterSynced:           true,
+		ClassifierLabel:        cfg.Classifiers[cfg.Classifier].Label,
+		ClassifierModel:        cfg.Classifiers[cfg.Classifier].Model,
+		ClassifierMedian:       median(e.latencies),
+		Stats:                  newTally().Stats,
+		EnginePreference:       EngineDefault,
+		EnginePreferenceSource: SourceDefault,
 	}
 	cat := e.cat.Current()
 	s.RoutingMode, s.RoutingModeSource = e.routingMode(th)
@@ -208,6 +294,13 @@ func (e *Engine) snapshot(th *thread, now time.Time) Snapshot {
 	model := s.Baseline.Model
 	if th != nil {
 		s.ThreadID, s.Mode, s.ProjectError = th.id, e.mode(th), th.projectErr
+		s.EnginePreference = th.engine
+		if s.EnginePreference == "" {
+			s.EnginePreference = EngineDefault
+		} else {
+			s.EnginePreferenceSource = SourceSession
+		}
+		s.PendingEffortDelta = th.effortDelta
 		s.Recent, s.Stats = copyDecisions(th.recent), th.stats.copy()
 		if th.pin != nil {
 			p := *th.pin
@@ -312,6 +405,38 @@ func copyDecision(d Decision) Decision {
 	if d.Preferred != nil {
 		p := *d.Preferred
 		d.Preferred = &p
+	}
+	if d.TableRoute != nil {
+		r := *d.TableRoute
+		d.TableRoute = &r
+	}
+	if d.AutoRoute != nil {
+		r := *d.AutoRoute
+		d.AutoRoute = &r
+	}
+	if d.AutoMoveUSD != nil {
+		v := *d.AutoMoveUSD
+		d.AutoMoveUSD = &v
+	}
+	if d.AutoReturnUSD != nil {
+		v := *d.AutoReturnUSD
+		d.AutoReturnUSD = &v
+	}
+	if d.ConsultantAdviceUSD != nil {
+		v := *d.ConsultantAdviceUSD
+		d.ConsultantAdviceUSD = &v
+	}
+	if d.ConsultantIngestionUSD != nil {
+		v := *d.ConsultantIngestionUSD
+		d.ConsultantIngestionUSD = &v
+	}
+	if d.ConsultantTotalUSD != nil {
+		v := *d.ConsultantTotalUSD
+		d.ConsultantTotalUSD = &v
+	}
+	if d.ConsultantSwitchIncrementUSD != nil {
+		v := *d.ConsultantSwitchIncrementUSD
+		d.ConsultantSwitchIncrementUSD = &v
 	}
 	return d
 }

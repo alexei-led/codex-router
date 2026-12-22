@@ -4,3 +4,5 @@
 {"op":"pause","scope":"home","id":"c-3"}
 {"op":"mode","session":"h/t-1","id":"c-4","mode":"cost"}
 {"op":"snapshot","id":"c-5"}
+{"op":"engine","session":"h/t-1","id":"c-6","engine":"auto"}
+{"op":"effort","session":"h/t-1","id":"c-7","effort_delta":"up"}

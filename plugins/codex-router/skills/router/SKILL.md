@@ -1,6 +1,6 @@
 ---
 name: router
-description: Show or change how codex-router routes this Codex session. Use when the user asks which model or effort the router picked and why, asks to pause or resume routing, to pin the next turn to a tier (micro, low, medium, high), or to set the routing mode (cost, balanced, quality) of this session.
+description: Show or change how codex-router routes this Codex session. Use when the user asks which model or effort the router picked and why, asks to pause or resume routing, to pin or adjust effort for the next turn, or to choose a routing mode or engine.
 ---
 
 # codex-router control for this session
@@ -25,6 +25,8 @@ The commands talk to the router over a local unix socket, which Codex's sandbox 
 | run the next turn on a fixed tier | `ctl pin --tier micro\|low\|medium\|high` |
 | trade cost against quality        | `ctl mode cost\|balanced\|quality`        |
 | drop this session's mode          | `ctl mode default`                        |
+| compare or enable Auto            | `ctl engine table\|shadow\|auto\|default` |
+| adjust the next turn's effort    | `ctl effort up\|down\|cancel`             |
 
 `ctl status` prints the session, its label, state (`● on`, `‖ paused`, `◐ manual`, `↑ escalated`, `! state lost`), tier as a meter (`▂` micro, `▂▄` low, `▂▄▆` medium, `▂▄▆█` high), route, reply count and the routing mode with its source (`session`, `project`, `config` or `default`). `cost` uses cheaper models or less effort where the turn allows, `quality` spends more effort or a stronger model, `balanced` is the default. A mode change applies at the next switch check, so the route may change a few requests later; a pin forces a tier now. `ctl mode default` drops the session's mode, so the project file `.codex/router.json`, the config or `balanced` decides. While paused, requests keep the model and effort in Codex's footer. A pin applies once, to the next turn, then routing goes back to normal. `ctl resume` also ends manual mode (a `/model` pick).
 

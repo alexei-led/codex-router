@@ -101,24 +101,25 @@ func effortRank(e config.Effort) int { return slices.Index(config.Efforts, e) }
 
 // proj maps the effort delta steps from e onto the supported levels: the
 // requested level, else the next higher supported, else the highest lower
-// supported. False when e is off config.Efforts or the request falls off it,
+// supported. False when e is off the low–xhigh ladder or the request falls off it,
 // which keeps low the floor of every routed tier. A projection that lands on
 // e or past it is no move: target checks the direction.
 func proj(e config.Effort, delta int, supported []config.Effort) (config.Effort, bool) {
-	i := slices.Index(config.Efforts, e)
+	ladder := config.Efforts[:slices.Index(config.Efforts, config.EffortXHigh)+1]
+	i := slices.Index(ladder, e)
 	want := i + delta
-	if i < 0 || want < 0 || want >= len(config.Efforts) {
+	if i < 0 || want < 0 || want >= len(ladder) {
 		return "", false
 	}
 	ok := func(x config.Effort) bool { return len(supported) == 0 || slices.Contains(supported, x) }
-	for _, x := range config.Efforts[want:] {
+	for _, x := range ladder[want:] {
 		if ok(x) {
 			return x, true
 		}
 	}
 	for j := want - 1; j >= 0; j-- {
-		if ok(config.Efforts[j]) {
-			return config.Efforts[j], true
+		if ok(ladder[j]) {
+			return ladder[j], true
 		}
 	}
 	return "", false

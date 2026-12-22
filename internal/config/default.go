@@ -28,12 +28,36 @@ func Default() Config {
 		Activities: map[Activity]map[Tier]Route{},
 		// Standard list prices, USD per 1M tokens, from the OpenAI pricing page
 		// (developers.openai.com/api/docs/pricing, Standard, up to 272K input
-		// tokens), checked 2026-11-23. Not modeled: long context over 272K
-		// input, Fast, batch and flex, regional endpoints or cache-write prices. Re-check these at each release.
+		// tokens), checked 2026-12-22. The Model Cards checkout at f51925e
+		// documents 272K long-context schedules and model-specific service
+		// tiers. Flex, cache writes and regional adjustments remain outside
+		// estimates.
 		Prices: map[string]Price{
-			modelSol:   {Input: 2, CachedInput: 0.1, Output: 10},
-			modelTerra: {Input: 1, CachedInput: 0.05, Output: 5},
-			modelLuna:  {Input: 0.1, CachedInput: 0.01, Output: 0.5},
+			modelSol: {
+				Input: 2, CachedInput: 0.1, Output: 10,
+				LongContextThreshold: 272_000, LongInput: 4, LongCachedInput: 0.2, LongOutput: 15,
+				ServiceTiers: map[string]float64{"batch": 0.5, "fast": 2, "priority": 2},
+			},
+			modelTerra: {
+				Input: 1, CachedInput: 0.05, Output: 5,
+				LongContextThreshold: 272_000, LongInput: 2, LongCachedInput: 0.1, LongOutput: 7.5,
+				ServiceTiers: map[string]float64{"batch": 0.5, "fast": 2, "priority": 2},
+			},
+			modelLuna: {
+				Input: 0.1, CachedInput: 0.01, Output: 0.5,
+				LongContextThreshold: 272_000, LongInput: 0.2, LongCachedInput: 0.02, LongOutput: 0.75,
+				ServiceTiers: map[string]float64{"batch": 0.5, "fast": 2, "priority": 2},
+			},
+			"gpt-6.2-astra": {
+				Input: 8, CachedInput: 0.4, Output: 40,
+				LongContextThreshold: 272_000, LongInput: 16, LongCachedInput: 0.8, LongOutput: 60,
+				ServiceTiers: map[string]float64{"batch": 0.5, "fast": 2, "priority": 2},
+			},
+			"gpt-6.3-astra": {
+				Input: 8, CachedInput: 0.4, Output: 40,
+				LongContextThreshold: 272_000, LongInput: 16, LongCachedInput: 0.8, LongOutput: 60,
+				ServiceTiers: map[string]float64{"batch": 0.5, "fast": 2, "priority": 2},
+			},
 		},
 		Policy: Policy{
 			UpgradeVotes:         2,
@@ -72,7 +96,7 @@ func Default() Config {
 				Label:     "Jev",
 				API:       APISystemOne,
 				Endpoint:  "https://api.typesafe.ai/v1/systemone",
-				Model:     "jev-1.14.0",
+				Model:     "jev-1.16.0",
 				KeyEnv:    "TYPESAFE_API_KEY",
 				TimeoutMs: 1500,
 			},

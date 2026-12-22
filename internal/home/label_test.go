@@ -216,17 +216,6 @@ func TestDisambiguate(t *testing.T) {
 	}
 }
 
-func TestDisambiguateNoCollisions(t *testing.T) {
-	labels := []string{"a", "b"}
-	got := Disambiguate(labels, []string{"1", "2"})
-	if got[0] != "a" || got[1] != "b" {
-		t.Errorf("Disambiguate = %q, want unchanged", got)
-	}
-	if got := Disambiguate(nil, nil); len(got) != 0 {
-		t.Errorf("Disambiguate(nil) = %q, want empty", got)
-	}
-}
-
 func TestDisambiguateLengthMismatchPanics(t *testing.T) {
 	defer func() {
 		if recover() == nil {

@@ -22,17 +22,72 @@
     "gpt-6-luna": {
       "input": 0.1,
       "cachedInput": 0.01,
-      "output": 0.5
+      "output": 0.5,
+      "longContextThreshold": 272000,
+      "longInput": 0.2,
+      "longCachedInput": 0.02,
+      "longOutput": 0.75,
+      "serviceTiers": {
+        "batch": 0.5,
+        "fast": 2,
+        "priority": 2
+      }
     },
     "gpt-6.1-terra": {
       "input": 1,
       "cachedInput": 0.05,
-      "output": 5
+      "output": 5,
+      "longContextThreshold": 272000,
+      "longInput": 2,
+      "longCachedInput": 0.1,
+      "longOutput": 7.5,
+      "serviceTiers": {
+        "batch": 0.5,
+        "fast": 2,
+        "priority": 2
+      }
+    },
+    "gpt-6.2-astra": {
+      "input": 8,
+      "cachedInput": 0.4,
+      "output": 40,
+      "longContextThreshold": 272000,
+      "longInput": 16,
+      "longCachedInput": 0.8,
+      "longOutput": 60,
+      "serviceTiers": {
+        "batch": 0.5,
+        "fast": 2,
+        "priority": 2
+      }
     },
     "gpt-6.2-sol": {
       "input": 2,
       "cachedInput": 0.1,
-      "output": 10
+      "output": 10,
+      "longContextThreshold": 272000,
+      "longInput": 4,
+      "longCachedInput": 0.2,
+      "longOutput": 15,
+      "serviceTiers": {
+        "batch": 0.5,
+        "fast": 2,
+        "priority": 2
+      }
+    },
+    "gpt-6.3-astra": {
+      "input": 8,
+      "cachedInput": 0.4,
+      "output": 40,
+      "longContextThreshold": 272000,
+      "longInput": 16,
+      "longCachedInput": 0.8,
+      "longOutput": 60,
+      "serviceTiers": {
+        "batch": 0.5,
+        "fast": 2,
+        "priority": 2
+      }
     }
   },
   "policy": {
@@ -106,7 +161,7 @@
       "label": "Jev",
       "api": "system-one",
       "endpoint": "https://api.typesafe.ai/v1/systemone",
-      "model": "jev-1.14.0",
+      "model": "jev-1.16.0",
       "keyEnv": "TYPESAFE_API_KEY",
       "timeoutMs": 1500
     },

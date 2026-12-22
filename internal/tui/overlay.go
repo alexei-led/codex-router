@@ -114,9 +114,14 @@ func (c *canvas) helpLines() []string {
 }
 
 func (c *canvas) popoverAnchor(v view) (anchor, bool) {
-	name := "pin"
-	if v.popover == popMode {
+	name := ""
+	switch v.popover {
+	case popPin:
+		name = "pin"
+	case popMode:
 		name = "mode"
+	case popEngine:
+		name = "engine"
 	}
 	a, ok := c.anchors[name]
 	return a, ok
@@ -132,18 +137,23 @@ func (c *canvas) popover(v view, a anchor, footerRow int) (*lipgloss.Layer, []zo
 			clickable(seg{text: " " + name, role: r}, act),
 		})
 	}
-	if v.popover == popPin {
+	switch v.popover {
+	case popPin:
 		for i, t := range tierOrder {
 			choice(strconv.Itoa(i+1), t.Meter()+" "+string(t), tierRole[t], action{kind: actPin, tier: t})
 		}
 		choice("0", "none", roleMuted, action{kind: actUnpin})
-	} else {
+	case popMode:
 		for i, mode := range Modes {
 			r := roleAccent
 			if mode == route.ModeDefault {
 				r = roleMuted
 			}
 			choice(strconv.Itoa(i+1), string(mode), r, action{kind: actMode, mode: mode})
+		}
+	case popEngine:
+		for i, engine := range Engines {
+			choice(strconv.Itoa(i+1), string(engine), roleAccent, action{kind: actEngine, engine: engine})
 		}
 	}
 	pc := c.child(c.width)

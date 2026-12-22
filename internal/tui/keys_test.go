@@ -146,19 +146,19 @@ func TestFooterFollowsTheState(t *testing.T) {
 		v    view
 		want string
 	}{
-		{"several sessions", view{snap: fixture(), tab: TabSessions, fleet: &many}, "↑↓ select · p pin · space pause · P pause home · tab views · q quit · ? help"},
-		{"one session hides select", view{snap: fixture(), tab: TabSessions, fleet: &one}, "p pin · space pause · P pause home · tab views · q quit · ? help"},
-		{"manual resumes", view{snap: manual, tab: TabSessions, fleet: &many}, "↑↓ select · p pin · space resume · P pause home · tab views · q quit · ? help"},
-		{"a paused home resumes", view{snap: fixture(), tab: TabSessions, fleet: &paused}, "p pin · space pause · P resume home · tab views · q quit · ? help"},
-		{"policy offers the preset", view{snap: fixture(), tab: TabPolicy, fleet: &many}, "↑↓ scroll · s mode · space pause · P pause home · tab views · q quit · ? help"},
-		{"policy without a classifier", view{snap: off, tab: TabPolicy, fleet: &many}, "↑↓ scroll · space pause · P pause home · tab views · q quit · ? help"},
+		{"several sessions", view{snap: fixture(), tab: TabSessions, fleet: &many}, "↑↓ select · p pin · + effort up · - effort down · = cancel effort · space pause · P pause home · tab views · q quit · ? help"},
+		{"one session hides select", view{snap: fixture(), tab: TabSessions, fleet: &one}, "p pin · + effort up · - effort down · = cancel effort · space pause · P pause home · tab views · q quit · ? help"},
+		{"manual resumes", view{snap: manual, tab: TabSessions, fleet: &many}, "↑↓ select · p pin · + effort up · - effort down · = cancel effort · space resume · P pause home · tab views · q quit · ? help"},
+		{"a paused home resumes", view{snap: fixture(), tab: TabSessions, fleet: &paused}, "p pin · + effort up · - effort down · = cancel effort · space pause · P resume home · tab views · q quit · ? help"},
+		{"policy offers the preset", view{snap: fixture(), tab: TabPolicy, fleet: &many}, "↑↓ scroll · s mode · e engine · space pause · P pause home · tab views · q quit · ? help"},
+		{"policy without a classifier", view{snap: off, tab: TabPolicy, fleet: &many}, "↑↓ scroll · e engine · space pause · P pause home · tab views · q quit · ? help"},
 		{"usage", view{snap: fixture(), tab: TabUsage, fleet: &many}, "↑↓ scroll · space pause · P pause home · tab views · q quit · ? help"},
-		{"locked panel", view{snap: fixture(), tab: TabSessions, fleet: &many, locked: true}, "↑↓ scroll · p pin · space pause · P pause home · tab views · q quit · ? help"},
-		{"zoomed detail has no list keys", view{snap: fixture(), tab: TabSessions, fleet: &many, zoom: true}, "↑↓ scroll · p pin · space pause · P pause home · tab views · q quit · ? help"},
+		{"locked panel", view{snap: fixture(), tab: TabSessions, fleet: &many, locked: true}, "↑↓ scroll · p pin · + effort up · - effort down · = cancel effort · space pause · P pause home · tab views · q quit · ? help"},
+		{"zoomed detail has no list keys", view{snap: fixture(), tab: TabSessions, fleet: &many, zoom: true}, "↑↓ scroll · p pin · + effort up · - effort down · = cancel effort · space pause · P pause home · tab views · q quit · ? help"},
 		{"disconnected keeps navigation only", view{snap: fixture(), tab: TabSessions, fleet: &many, disconnected: true}, "↑↓ select · tab views · q quit · ? help"},
 		{"no sessions", view{tab: TabSessions, fleet: &fleetState{}}, "q quit · ? help"},
 		{"ended", view{snap: fixture(), tab: TabSessions, fleet: &fleetState{ended: true}, locked: true}, "q quit · ? help"},
-		{"bare snapshot", view{snap: manual, tab: TabSessions}, "↑↓ scroll · p pin · space resume · P pause home · tab views · q quit · ? help"},
+		{"bare snapshot", view{snap: manual, tab: TabSessions}, "↑↓ scroll · p pin · + effort up · - effort down · = cancel effort · space resume · P pause home · tab views · q quit · ? help"},
 		{"help overlay", view{snap: fixture(), tab: TabSessions, fleet: &many, help: true}, "esc close"},
 		{"pin popover", view{snap: fixture(), tab: TabSessions, fleet: &many, popover: popPin}, "1-4 pick · esc close"},
 		{"mode popover", view{snap: fixture(), tab: TabPolicy, fleet: &many, popover: popMode}, "1-4 pick · esc close"},
@@ -177,7 +177,7 @@ func TestFooterWrapsAtTheWidth(t *testing.T) {
 	got := render(view{snap: fixture(), tab: TabSessions, width: 50, fleet: &st})
 	lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
 	foot := lines[len(lines)-2:]
-	if foot[0] != "↑↓ select · p pin · space pause · P pause home" || foot[1] != "tab views · q quit · ? help" {
+	if foot[0] != "= cancel effort · space pause · P pause home" || foot[1] != "tab views · q quit · ? help" {
 		t.Errorf("footer lines %q", foot)
 	}
 }
@@ -186,7 +186,7 @@ func TestHelpOverlay(t *testing.T) {
 	m, f := connected(t, fixture())
 	press(m, "?")
 	content := screen(m)
-	for _, w := range []string{"Navigate", "Session", "Pause", "Views", "pause home", "previous view", "esc close"} {
+	for _, w := range []string{"Navigate", "Session", "Pause", "Views", "pause home", "previous view", "esc", "back"} {
 		if !strings.Contains(content, w) {
 			t.Errorf("help overlay missing %q:\n%s", w, content)
 		}

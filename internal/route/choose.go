@@ -7,6 +7,7 @@ import (
 
 	"github.com/alexei-led/codex-router/internal/classifier"
 	"github.com/alexei-led/codex-router/internal/config"
+	"github.com/alexei-led/codex-router/internal/cost"
 	"github.com/alexei-led/codex-router/internal/facts"
 	"github.com/alexei-led/codex-router/internal/policy"
 )
@@ -16,15 +17,27 @@ import (
 // claude-model-router lib/route.mjs (routeTurn, decideCell) with taxes in
 // uncached tokens.
 type cell struct {
-	tier     config.Tier
-	activity config.Activity
-	mode     config.RoutingMode // the mode the cell's route is aimed with
-	reason   policy.Reason
-	state    policy.State
-	estimate *policy.Estimate
-	advice   *classifier.Advice // the answer this step used, if any
-	route    config.Route       // immutable physical pair; empty before resolution
-	opsFloor bool               // apply inherited-floor safety at every candidate tier
+	tier               config.Tier
+	activity           config.Activity
+	mode               config.RoutingMode // the mode the cell's route is aimed with
+	reason             policy.Reason
+	state              policy.State
+	estimate           *policy.Estimate
+	advice             *classifier.Advice // the answer this step used, if any
+	route              config.Route       // immutable physical pair; empty before resolution
+	opsFloor           bool               // apply inherited-floor safety at every candidate tier
+	engine             EnginePreference
+	tableRoute         config.Route
+	autoRoute          config.Route
+	autoTarget         config.Route // Table destination deferred by a same-model upgrade
+	autoHold           string
+	effortControl      bool
+	effortBase         config.Route
+	autoCacheLoss      int
+	autoMoveUSD        *float64
+	autoReturnUSD      *float64
+	autoEstimateSource string
+	consultantPreview  *cost.ConsultantPreview
 }
 
 // running is the incumbent cell with its resolved route.
@@ -39,12 +52,58 @@ type running struct {
 // keepIncumbent also restores projection provenance: a rejected proposal must
 // not reinterpret the activity of the physical pair that stayed.
 func keepIncumbent(c cell, inc running) cell {
-	c.activity, c.mode, c.route = inc.activity, inc.mode, inc.route
+	c.tier, c.activity, c.mode, c.route = inc.tier, inc.activity, inc.mode, inc.route
 	c.opsFloor = inc.floor != ""
 	if c.opsFloor {
 		c.activity = inc.floor
 	}
 	return c
+}
+
+// chooseForEngine shares one classifier answer. On failure Auto searches
+// for a strictly stronger recovery independently of Table.
+func (e *Engine) chooseForEngine(st *step, inc running, advice *classifier.Advice, midTurn bool) cell {
+	table := e.choose(st, inc, advice, midTurn, false)
+	if st.engine != EngineAuto && st.engine != EngineShadow && !st.cfg.Consultant.Enabled {
+		return table
+	}
+	// Price the original goal and phase before Table projects them onto an activity.
+	proposal := table
+	if st.facts.Failure != nil && (st.engine == EngineAuto || st.engine == EngineShadow) {
+		proposal = e.choose(st, inc, advice, midTurn, true)
+	}
+	proposal.advice = advice
+	auto, economics := e.autoProposal(st, inc, proposal)
+	auto.advice = table.advice
+	var consultant *cost.ConsultantPreview
+	if st.cfg.Consultant.Enabled && table.route.Model != inc.route.Model {
+		consultant = e.consultantPreview(st, inc, proposal, economics)
+	}
+	tableRoute := table.route
+	if tableRoute.Model == "" {
+		tableRoute = st.routeIn(table.mode, table.tier, table.activity)
+	}
+	chosen := table
+	switch st.engine {
+	case EngineAuto:
+		chosen = auto
+	case EngineShadow:
+		chosen = table
+	}
+	chosen.engine = st.engine
+	chosen.tableRoute = tableRoute
+	chosen.autoRoute = auto.route
+	chosen.autoHold = auto.autoHold
+	chosen.autoCacheLoss = economics.cacheLossTokens
+	chosen.autoMoveUSD = economics.moveUSD
+	chosen.autoReturnUSD = economics.returnUSD
+	chosen.autoEstimateSource = economics.source
+	chosen.consultantPreview = consultant
+	if st.engine != EngineShadow && st.engine != EngineAuto {
+		chosen.autoRoute = config.Route{}
+		chosen.autoHold = ""
+	}
+	return chosen
 }
 
 // incumbent is the route in use: aimed with the mode it was chosen under, not
@@ -55,7 +114,20 @@ func (e *Engine) incumbent(st *step) running {
 	if th.hasSent {
 		r = th.sent
 	}
+	if expiredEffortControl(st) {
+		r = th.effortBase
+	}
 	return running{tier: th.tier, activity: th.activity, mode: th.routeMode, route: r, floor: th.floor}
+}
+
+func expiredEffortControl(st *step) bool {
+	return st.th.effortTurn != "" && st.th.effortTurn != st.meta.TurnID
+}
+
+func consumeEffortControl(st *step) {
+	if st.first && st.effortDelta != "" && st.th.effortVersion == st.effortVersion {
+		st.th.effortDelta = ""
+	}
 }
 
 // downAllowed is the gate for a cheaper route on the same task: the dwell has
@@ -69,7 +141,7 @@ func downAllowed(st *step) bool {
 // but the route would change, a gate: the tier-switch gate when a routing
 // mode aimed the target or the incumbent off the configured route, else the
 // lateral rule for activities.
-func (e *Engine) choose(st *step, inc running, advice *classifier.Advice, midTurn bool) cell {
+func (e *Engine) choose(st *step, inc running, advice *classifier.Advice, midTurn, strict bool) cell {
 	cfg, p, th := st.cfg, st.policy, st.th
 	raw := advice
 	advice = effectiveAdvice(advice, p)
@@ -112,52 +184,41 @@ func (e *Engine) choose(st *step, inc running, advice *classifier.Advice, midTur
 	}
 	routeFor := func(t config.Tier) config.Route { return routeIn(st.routeMode, t, act) }
 	var escalate func(config.Tier) (config.Tier, bool)
-	if act != "" {
-		// With an activity, a failure moves to the lowest tier whose route is
-		// stronger, or one that does not order against it but differs.
+	// Auto needs a strictly stronger eligible route even when adjacent
+	// generic tiers resolve to the same model and effort.
+	search := strict || act != ""
+	if !search {
+		for _, mode := range []config.RoutingMode{st.routeMode, inc.mode} {
+			for _, tier := range config.Tiers[max(0, slices.Index(config.Tiers, inc.tier)):] {
+				if _, _, ok := cfg.ModeTarget(mode, tier, ""); ok {
+					search = true
+					break
+				}
+			}
+			if search {
+				break
+			}
+		}
+	}
+	if search {
 		escalate = func(t config.Tier) (config.Tier, bool) {
 			for _, up := range config.Tiers[slices.Index(config.Tiers, t)+1:] {
 				r := routeFor(up)
-				if o, ok := compareRoutes(cfg, r, inc.route); (ok && o > 0) || (!ok && r != inc.route) {
+				order, ordered := compareRoutes(cfg, r, inc.route)
+				if strict && (!ordered || !e.fits(st, r)) {
+					continue
+				}
+				if order > 0 || (!ordered && r != inc.route) {
 					return up, true
 				}
 			}
 			return "", false
 		}
 	}
-	if act == "" {
-		explicit := false
-		start := slices.Index(config.Tiers, inc.tier)
-		if start < 0 {
-			start = 0
-		}
-		for _, mode := range []config.RoutingMode{st.routeMode, inc.mode} {
-			for _, tier := range config.Tiers[start:] {
-				if _, _, ok := cfg.ModeTarget(mode, tier, ""); ok {
-					explicit = true
-					break
-				}
-			}
-			if explicit {
-				break
-			}
-		}
-		if explicit {
-			escalate = func(t config.Tier) (config.Tier, bool) {
-				for _, up := range config.Tiers[slices.Index(config.Tiers, t)+1:] {
-					r := routeFor(up)
-					if o, ordered := compareRoutes(cfg, r, inc.route); (ordered && o > 0) || (!ordered && r != inc.route) {
-						return up, true
-					}
-				}
-				return "", false
-			}
-		}
-	}
-	// Logical high cannot tier-escalate. Escape cost's physical target to
+	// Logical high cannot tier-escalate. Escape a weaker physical target to
 	// balanced high only when that pair is eligible and strictly stronger.
 	recovery := routeIn(config.ModeBalanced, config.TierHigh, act)
-	physical := st.routeMode == config.ModeCost && inc.tier == config.TierHigh &&
+	physical := (st.routeMode == config.ModeCost || strict) && inc.tier == config.TierHigh &&
 		recovery.Model != inc.route.Model && e.fits(st, recovery)
 	if o, ordered := compareRoutes(cfg, recovery, inc.route); !ordered || o <= 0 {
 		physical = false

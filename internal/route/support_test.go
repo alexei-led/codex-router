@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexei-led/codex-router/internal/config"
 	"github.com/alexei-led/codex-router/internal/policy"
 	"github.com/alexei-led/codex-router/internal/responses"
 )
@@ -79,6 +80,18 @@ func TestEmptyHistoryStaysNull(t *testing.T) {
 // TestPublishedDecisionIsCopyIsolated proves a sink that edits the fragments it
 // was handed cannot change what the engine keeps and serves next.
 func TestPublishedDecisionIsCopyIsolated(t *testing.T) {
+	tableRoute := config.Route{Model: "table", Effort: config.EffortMedium}
+	autoRoute := config.Route{Model: "auto", Effort: config.EffortHigh}
+	moveUSD, returnUSD := 0.2, 0.1
+	original := Decision{TableRoute: &tableRoute, AutoRoute: &autoRoute, AutoMoveUSD: &moveUSD, AutoReturnUSD: &returnUSD}
+	copy := copyDecision(original)
+	copy.TableRoute.Model = "mutated-table"
+	copy.AutoRoute.Effort = config.EffortLow
+	*copy.AutoMoveUSD, *copy.AutoReturnUSD = 1, 2
+	if tableRoute.Model != "table" || autoRoute.Effort != config.EffortHigh || moveUSD != 0.2 || returnUSD != 0.1 {
+		t.Fatalf("copyDecision shares mutable pointers with its source: %+v", original)
+	}
+
 	h := upgradeWithTax(t)
 	published := h.sink.Decisions()
 	for _, d := range published {

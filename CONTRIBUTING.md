@@ -1,6 +1,6 @@
 # Contributing
 
-Use Go 1.27.4 or newer. Keep changes small. For bug reports, include the router version, Codex version, OS, classifier and steps to reproduce. Remove credentials and private text from logs before sharing them.
+Use Go 1.27.5 or newer. Keep changes small. For bug reports, include the router version, Codex version, OS, classifier and steps to reproduce. Remove credentials and private text from logs before sharing them.
 
 ## Build and check
 
@@ -10,7 +10,7 @@ make tools
 make fmt-check vet lint test vuln
 ```
 
-`make build` writes `.bin/codex-router`. `make test` runs the race detector and writes coverage to `coverage.out`. Tool versions are pinned in the Makefile. CI runs tests on macOS and Linux.
+`make build` writes `.bin/codex-router`. `make test` runs the race detector and writes coverage to `coverage.out`. Tool versions are pinned in the Makefile. CI runs the race tests and build on Ubuntu. The release workflow cross-builds for macOS and Linux.
 
 Use a focused `go test ./internal/<package>` while changing code. Add a behavior test for a bug before fixing it. Do not use real credentials in fixtures.
 
@@ -27,6 +27,8 @@ go run ./scripts/render-docs
 The generator uses the real panel renderer with sample data. Install `rsvg-convert` to regenerate the PNG files as well as SVG. The images carry a sample-data label. Open them before committing. `go test ./scripts/render-docs` checks the SVG files against the generator.
 
 ## Live checks
+
+Run `go test -tags live ./scripts/live -run TestCodexEngines -v` with Codex CLI on `PATH` to compare Table, Shadow and Auto through the installed App Server. The test uses a temporary Codex home and a loopback provider with synthetic prompts. It requires no sign-in or classifier key.
 
 `scripts/live/stage1.sh` and `scripts/live/stage2.sh` are maintainer harnesses, not installation scripts. They need agterm, Codex and separate test homes under `~/.cache/codex-router-live`. Read their headers before running them. Some commands reset test config files and start or stop user services. Never point them at a normal Codex home.
 

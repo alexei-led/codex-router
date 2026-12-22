@@ -20,8 +20,9 @@ The panel is optional. This illustration uses sample data, including its savings
 
 - **Less model picking.** A classifier scores the prompt, a bounded task-goal anchor and recent dialogue. The router uses that score, cache state and tool results to decide whether to switch.
 - **A reason for each choice.** The panel shows the route and why it changed. One panel covers multiple sessions and Codex homes.
+- **Try effort-first routing.** Shadow shows what Auto would choose using the same classifier answer. Opt into Auto for a session to favor a supported effort increase on the current model before an ordinary model switch.
 - **Cost or quality, your call.** A [routing mode](docs/user-guide.md#choose-a-routing-mode), `cost`, `balanced` or `quality`, chooses cheaper or stronger model/effort pairs. The default ladder uses Luna, Terra and Sol. Set it per profile, per repository or per session.
-- **Manual control.** Use `/model` to keep your own choice. Pin the next turn or pause routing from the panel.
+- **Manual control.** Use `/model` to keep your own choice. Pin or adjust the next turn's effort, pause routing, or request separate advice with Consultant.
 - **A way back.** Routing errors forward the request unchanged. Launcher startup errors fall back to plain Codex. The wrapper does not edit your Codex config.
 
 ## How it works
@@ -90,7 +91,7 @@ Run `codex-router tui` in a second terminal to see decisions and controls. Argum
 
 ## Limits
 
-Early software. Live checks covered Codex 0.162.1 and 0.163.0 on macOS, including model and effort changes in the bottom status line. Linux service files have unit tests, but no recorded live run. Footer sync uses experimental Codex interfaces, so updates can break it.
+Live launcher checks covered Codex 0.162.1 and 0.163.0 on macOS, including model and effort changes in the status line. Engine smoke tests also ran on Codex App Server 0.179.0 with a loopback provider. Linux service files have unit tests. Footer sync uses experimental Codex interfaces, so updates can break it. [Validation details](docs/evaluation.md#v0150-engine-and-classifier-checks).
 
 Switching models can lose prompt-cache reuse. The policy accounts for this, but routing does not guarantee lower usage or better answers. The panel's dollar figures are list-price estimates, not ChatGPT plan billing.
 

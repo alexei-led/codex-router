@@ -118,6 +118,7 @@ sequenceDiagram
   - `pin` and `unpin`: one `session`, never the home.
   - `pause` and `resume`: `session` or `home`. With no `scope`, a command that names a `session` acts on it, and one that does not acts on the home.
   - `mode`: one `session`, never the home. `mode` is `cost`, `balanced`, `quality`, or `default` to drop the session's mode.
+  - `engine` and `effort`: one session. Select a route engine or queue a supported effort step for the next turn. Both commands require a v0.15.0 engine. The optional fields and acknowledgments use protocol 2.
 
   A session of another home is refused. The last write wins.
 
@@ -169,6 +170,8 @@ The engine also reviews a running turn in the background every `reviewEveryReque
 
 ## Routing decisions
 
+Table runs the existing tier and mode policy. Shadow computes an Auto proposal from the same advice and publishes the comparison while dispatching Table's result. Auto can use the proposal for dispatch. It keeps the existing compatibility, fit, pin, manual and failure gates. Routine upgrades can advance through supported efforts on the incumbent model. Model changes on eligible short verification and reporting phases can use an estimated cost of going away for one step and returning.
+
 The engine decides per thread. A decision is a tier, optionally an activity, and the route (model and effort) they map to. The first diagram shows the order of the checks. The second shows how the policy turns a classifier answer into a tier.
 
 ### From request to route
@@ -183,7 +186,7 @@ flowchart TD
   first -->|yes| pinned{"pinned?"}
   pinned -->|yes| pin["pinned tier<br/>(no classifier)"]
   pinned -->|no| ask["ask classifier"]
-  ask -->|"error, timeout, pause"| p3["pass through"]:::stay
+  ask -->|"pause or failure without a fit or effort override"| p3["pass through"]:::stay
   ask -->|answer| pol["policy:<br/>votes and bars"]
   first -->|no| later["keep the turn route, unless<br/>a review, an escalation or<br/>tool calls move it up"]
   pin --> guard{"route in the compatibility<br/>group, and thread fits?"}
@@ -416,7 +419,8 @@ All packages are under `internal/`. The entry point is `cmd/codex-router`, the l
 | `cost`             | Per-thread, per-model prompt-cache ledger. Prices a switch in uncached tokens.                                                                                | `config`, `responses`                                                                                                                                                                |
 | `policy`           | Pure: votes, bars, escalation, holds, context-fit tier search.                                                                                                | `classifier`, `config`                                                                                                                                                               |
 | `route`            | The engine: per-thread state, decisions, snapshots, sessions list, commands.                                                                                  | `catalog`, `classifier`, `config`, `cost`, `facts`, `home`, `policy`, `responses`                                                                                                    |
-| `proxy`            | Loopback Responses proxy and SSE relay. The router provider's id and name.                                                                                    | `catalog`, `responses`                                                                                                                                                               |
+| `consultant`       | Manual, tool-less advice client. | `config` |
+| `proxy`            | Loopback Responses proxy and SSE relay. The router provider's id and name.                                                                                    | `catalog`, `config`, `responses`                                                                                                                                                     |
 | `appserver`        | JSON-RPC client of the private app-server, and of a home's shared daemon for the brain. The footer settings writer.                                           | `config`, `responses`                                                                                                                                                                |
 | `control`          | JSON-lines control socket, protocol v2: server and client, wire names pinned by fixtures, optional version in hello.                                          | `home`, `route`                                                                                                                                                                      |
 | `tui`              | Bubble Tea v2 panel over registry endpoints; identity-mismatched sockets retry with a one-second exponential backoff capped at one minute. Rendering is pure. | `config`, `control`, `home`, `policy`, `registry`, `route`                                                                                                                           |
@@ -429,7 +433,7 @@ All packages are under `internal/`. The entry point is `cmd/codex-router`, the l
 | `brain`            | A home's router: engine, daemon client, footer sync, link and control servers, saved intent.                                                                  | `appserver`, `catalog`, `config`, `control`, `home`, `link`, `modestore`, `registry`, `responses`, `route`, `statedir`                                                               |
 | `service`          | launchd and systemd units of a home: render, install, load, read-only status, ensure.                                                                         | `proxy`                                                                                                                                                                              |
 | `setup`            | `codex-router setup`: `config.toml` blocks, port and token, units, undo.                                                                                      | `home`, `proxy`, `service`, `statedir`                                                                                                                                               |
-| `cmd/codex-router` | The entry point: flags, subcommands, the edge, output, read-only doctor.                                                                                      | `brain`, `catalog`, `classifier`, `config`, `control`, `home`, `hook`, `launcher`, `link`, `listen`, `proxy`, `registry`, `route`, `service`, `sessions`, `setup`, `statedir`, `tui` |
+| `cmd/codex-router` | The entry point: flags, subcommands, the edge, output, read-only doctor.                                                                                      | `brain`, `catalog`, `classifier`, `config`, `consultant`, `control`, `home`, `hook`, `launcher`, `link`, `listen`, `proxy`, `registry`, `route`, `service`, `sessions`, `setup`, `statedir`, `tui` |
 
 `route` implements `proxy.Decider` and `proxy.Observer`, and with an endpoint's `hello` added, `control.Handler`, without importing `proxy` or `control`. The `launcher` connects them for one session, and the `brain` for a home. Each writes its registry entry and mirrors routes into the footer through `appserver`'s settings writer. Registry entries and control hellos carry an optional software version. Missing or different releases are diagnostic only. They do not change control protocol compatibility. The edge in `cmd/codex-router` connects a `proxy` to a `link` client, which dials the socket path the brain recorded. `tui`, `hook` and `sessions` import `route` for its snapshot, sessions list and command types. At run time they find engines through the registry and reach them only through the control socket. `cmd/codex-router` uses `sessions` for `tui --session`, `sessions` and `ctl`. `doctor` reads registry and service status without writing state or starting services.
 
@@ -464,7 +468,7 @@ Every error path ends in "forward the original request".
 | Decider panics                                            | Recovered in the proxy and in the engine. Original bytes.                                                                                                                                     |
 | Decider exceeds its deadline                              | Original bytes. A late answer is ignored.                                                                                                                                                     |
 | Rewrite fails                                             | Original bytes.                                                                                                                                                                               |
-| Classifier error, timeout, pause                          | The turn is not routed. The one exception is the upward context fix, which needs no classifier.                                                                                               |
+| Classifier error, timeout, pause                          | Pause keeps the native route. Classifier failure still allows a context fix or the application or expiry of a one-turn effort adjustment.                                                                                               |
 | Route outside the compatibility group, or does not fit    | A stronger tier that fits, else the weakest that fits, else the request keeps its model.                                                                                                      |
 | Upstream error before any output                          | Codex gets a 502 and retries on its own. The router never re-sends a request.                                                                                                                 |
 | Stream cut after output started                           | Codex keeps the partial output. Nothing is re-sent.                                                                                                                                           |

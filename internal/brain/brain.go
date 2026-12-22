@@ -171,7 +171,7 @@ func Start(o Options) (b *Brain, err error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	b.cancel = cancel
 	b.wg.Go(func() { b.followDaemon(ctx) })
-	b.log.Info("brain-ready", "home", o.Home.ID, "link", linkPath, "control", ctlPath)
+	b.log.Info("brain-ready", "home", o.Home.ID, "link", linkPath, "control", ctlPath, "router_version", o.Version)
 	return b, nil
 }
 

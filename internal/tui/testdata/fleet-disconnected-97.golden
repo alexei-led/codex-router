@@ -17,6 +17,7 @@ api · feat/auth                                              balanced (default)
  ▂▄▆█  debug → gpt-6.2-sol · high                                ↑ repeated failure, edit between
        Jev ▂▄▆█ 18% · no classifier needed · switch ≈ 41K uncached tokens · hold 2 turns
  Pin      ▂ micro   ▂▄ low   ▂▄▆ medium  ▶▂▄▆█ high                                next turn only
+ Effort     [+] up  [-] down  [=] cancel · next turn
  Session  48 replies · 9 switches · −$0.84 (−31%) vs no routing · ≈ list price
           ▄▄▄▄▄▆▆▆▆▆▄▄▄▆▆▆▆▆▆▆▆████▆▆▆▄▄▄▄▄▆▆▆▆▆▆▄▄▄████  1 reply per cell
  Context  █░░░░░░░░░ 16%  44.6K / 272K gpt-6.2-sol      Cache  98% last reply · 97% session
