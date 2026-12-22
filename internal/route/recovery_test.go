@@ -110,7 +110,7 @@ func TestEffortControlDoesNotUndoMidTurnRecovery(t *testing.T) {
 	cfg.Policy.ReviewEveryRequests = 0
 	h := newHarness(t, cfg)
 	a := tier(config.TierHigh, 1)
-	h.asker.script(answer(a), answer(continuing(a, 1)))
+	h.asker.script(answer(a), fail(classifier.ErrTimeout))
 	h.apply(Command{Op: OpEffort, Session: "th", EffortDelta: "up"})
 	native := cfg.Routes[config.TierMedium]
 	items := []responses.Item{userMsg(secretPrompt)}
@@ -119,6 +119,8 @@ func TestEffortControlDoesNotUndoMidTurnRecovery(t *testing.T) {
 	if d := h.last(); d.Route.Model != terra {
 		t.Fatalf("initial route = %+v", d)
 	}
+	adjusted := h.last().Route
+	h.engine.SettingsUpdated("th", adjusted)
 	h.reply(m, terra, 10000, 0)
 	items = repeatedCheck(items, "recovery")
 	h.decide(req(native, items...), m)
@@ -127,7 +129,7 @@ func TestEffortControlDoesNotUndoMidTurnRecovery(t *testing.T) {
 		t.Fatalf("recovery = %+v", recovered)
 	}
 	items = append(items, userMsg("continue"))
-	h.decide(req(recovered.Route, items...), meta("th", "t2"))
+	h.decide(req(adjusted, items...), meta("th", "t2"))
 	if d := h.last(); d.Route != recovered.Route {
 		t.Fatalf("next turn undid recovery: got %+v, want %v", d, recovered.Route)
 	}

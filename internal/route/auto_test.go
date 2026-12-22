@@ -149,6 +149,9 @@ func TestClassifierOffAppliesEffortOnceAndRestoresItsBase(t *testing.T) {
 	wantRoute(t, rewrite, ok, medium)
 	rewrite, ok = e.Decide(context.Background(), req(debug, userMsg(secretPrompt), userMsg("new turn"), call("tool", "ls"), result("tool", 0, "ok")), meta("th", "t2"))
 	wantRoute(t, rewrite, ok, medium)
+	if !e.Resumed("th", debug) {
+		t.Fatal("reconnect treated expired effort as a manual pick")
+	}
 	// The app server still echoes the adjusted settings if the restore write failed.
 	rewrite, ok = e.Decide(t.Context(), req(debug, userMsg(secretPrompt), userMsg("new turn"), userMsg("retry restore")), meta("th", "t3"))
 	wantRoute(t, rewrite, ok, medium)
@@ -206,6 +209,10 @@ func TestAutoRetainsEffortOnRepeatedTierAndUsesConsultantDefaults(t *testing.T) 
 	inc.route.Effort = config.EffortXHigh
 	if relabeled, _ := e.autoProposal(st, inc, table); relabeled.route != inc.route {
 		t.Fatalf("relabel moved route: %v", relabeled.route)
+	}
+	table.route.Effort = config.EffortMedium
+	if weaker, _ := e.autoProposal(st, inc, table); weaker.route != inc.route {
+		t.Fatalf("weaker target raised route: %v", weaker.route)
 	}
 	table.route.Effort = config.EffortXHigh
 	if changed, _ := e.autoProposal(st, inc, table); changed.route != table.route {
@@ -566,4 +573,34 @@ func TestFailedReplacementWriteDoesNotReviveExpiredEffort(t *testing.T) {
 	h.decide(req(debug, userMsg("a"), userMsg("b")), meta("th", "b"))
 	rw, ok := h.decide(req(debug, userMsg("a"), userMsg("b"), userMsg("c")), meta("th", "c"))
 	wantRoute(t, rw, ok, high)
+}
+
+func TestAutoUpgradeAfterSameModelDowngrade(t *testing.T) {
+	cfg := config.Default()
+	cfg.Mode = config.ModeCost
+	mode := cfg.Modes[config.ModeCost]
+	mode.Activities = map[config.Activity]map[config.Tier]*config.Route{config.ActivityDebug: {config.TierMedium: {Model: terra, Effort: config.EffortXHigh}}}
+	cfg.Modes[config.ModeCost] = mode
+	h := newHarness(t, cfg)
+	h.apply(Command{Op: OpEngine, Session: "th", Engine: EngineAuto})
+	r := cfg.Routes[config.TierLow]
+	var items []responses.Item
+	for i, activity := range []config.Activity{config.ActivityDebug, config.ActivityExplore, config.ActivityDebug, config.ActivityDebug, config.ActivityDebug} {
+		a := withActivity(tier("medium", 1), activity, 1)
+		h.asker.script(answer(continuing(a, 0)))
+		items = append(items, userMsg(strconv.Itoa(i)))
+		m := meta("th", strconv.Itoa(i))
+		h.decide(req(r, items...), m)
+		r = h.last().Route
+		h.reply(m, r.Model, 1000, 0)
+		if i == 0 && (r.Model != luna || r.Effort != config.EffortXHigh) {
+			t.Fatalf("initial Auto upgrade = %v", r)
+		}
+		if i == 1 && r.Effort != config.EffortHigh {
+			t.Fatalf("expected effort downgrade, got %v", r)
+		}
+	}
+	if r.Effort != config.EffortXHigh {
+		t.Fatalf("stale deferral blocked upgrade: %v", r)
+	}
 }

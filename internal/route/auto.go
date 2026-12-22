@@ -62,12 +62,14 @@ func (e *Engine) autoProposal(st *step, incumbent running, table cell) (cell, au
 		return holdAuto(st, table, incumbent, "destination capability is unordered"), economics
 	}
 	sameMode := table.reason == ReasonMode && table.tier == incumbent.tier && st.routeMode == incumbent.mode
-	if sameMode && table.route == st.th.autoTarget && e.autoFits(st, incumbent.route) {
+	// A relabel to an equal or weaker destination supplies no new upgrade evidence.
+	deferredOrder, comparable := compareRoutes(st.cfg, table.route, st.th.autoTarget)
+	if sameMode && comparable && deferredOrder <= 0 && e.autoFits(st, incumbent.route) {
 		held := holdAuto(st, table, incumbent, "same-tier evidence retains the current route")
 		held.state = table.state
 		return held, economics
 	}
-	activityChange := sameMode && table.route != st.th.autoTarget && table.activity != incumbent.activity
+	activityChange := sameMode && table.activity != incumbent.activity
 	if table.reason != policy.ReasonUpgrade && table.reason != ReasonActivityUp && !activityChange {
 		table.autoHold = "model move has non-upgrade evidence"
 		return table, economics

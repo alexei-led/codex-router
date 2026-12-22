@@ -273,6 +273,9 @@ func (e *Engine) resumed(threadID string, r config.Route) (s Snapshot, resync, m
 	case th.manual:
 		th.lastWritten, th.native = r, r
 		return Snapshot{}, false, false
+	case len(th.pending) > 0 && e.sameSetting(r, th.expiryRoute):
+		// A reconnect can report the expired effort before the replacement lands.
+		return Snapshot{}, true, false
 	case e.sameSetting(r, th.lastWritten) || e.sameSetting(r, th.native):
 		return Snapshot{}, true, false
 	}
@@ -1088,9 +1091,17 @@ func (e *Engine) finish(st *step, c cell) Decision {
 	if c.mode == config.ModeCost {
 		th.recovering = false
 	}
+	// Compare the policy routes without temporary user effort changes.
+	previousPolicy, nextPolicy := prev, d.Route
+	if expiredEffortControl(st) {
+		previousPolicy = th.effortBase
+	}
+	if c.effortControl && d.Route == c.route {
+		nextPolicy = c.effortBase
+	}
 	if c.autoTarget.Model != "" && d.Route.Model == c.autoRoute.Model && d.Tier == c.tier {
 		th.autoTarget = c.autoTarget
-	} else if d.Route.Model != prev.Model || d.Tier != prevTier || th.routeMode != c.mode || th.turnPinned || st.engine != EngineAuto {
+	} else if nextPolicy != previousPolicy || d.Tier != prevTier || th.routeMode != c.mode || th.turnPinned || st.engine != EngineAuto {
 		th.autoTarget = config.Route{}
 	}
 	th.tier, th.activity, th.routeMode = d.Tier, d.EffectiveActivity, c.mode
@@ -1117,7 +1128,11 @@ func (e *Engine) finish(st *step, c cell) Decision {
 	}
 	if c.effortControl {
 		th.effortBase, th.effortTurn = c.effortBase, st.meta.TurnID
-	} else if (st.first && expiredEffortControl(st)) || (!st.first && th.effortTurn == st.meta.TurnID && d.Route != prev) {
+	} else if th.effortTurn != "" && (expiredEffortControl(st) || d.Route != prev) {
+		if !st.first && th.effortTurn == st.meta.TurnID {
+			// Recovery may reach the provider before its footer write succeeds.
+			th.expiryRoute, th.expiryEffort = prev, th.effortBase.Effort
+		}
 		th.effortBase, th.effortTurn = config.Route{}, ""
 	}
 	th.nativePicked = false
