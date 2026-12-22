@@ -10,7 +10,7 @@ make tools
 make fmt-check vet lint test vuln
 ```
 
-`make build` writes `.bin/codex-router`. `make test` runs the race detector and writes coverage to `coverage.out`. Tool versions are pinned in the Makefile. CI runs tests on macOS and Linux.
+`make build` writes `.bin/codex-router`. `make test` runs the race detector and writes coverage to `coverage.out`. Tool versions are pinned in the Makefile. CI runs the race tests and build on Ubuntu. The release workflow cross-builds for macOS and Linux.
 
 Use a focused `go test ./internal/<package>` while changing code. Add a behavior test for a bug before fixing it. Do not use real credentials in fixtures.
 
