@@ -684,3 +684,38 @@ func TestConsecutiveEffortChangesWithPendingFooter(t *testing.T) {
 		t.Fatal("actual user pick ignored after successful restore")
 	}
 }
+
+func TestUnsyncedEffortDoesNotOverrideLaterSelection(t *testing.T) {
+	h := newHarness(t, testConfig(), func(d *Deps) { d.Classifier = nil })
+	h.apply(Command{Op: OpEffort, Session: "th", EffortDelta: "up"})
+	h.decide(req(medium, userMsg("a")), meta("th", "a"))
+	h.decide(req(medium, userMsg("a"), userMsg("b")), meta("th", "b"))
+	rw, ok := h.decide(req(debug, userMsg("a"), userMsg("b"), userMsg("c")), meta("th", "c"))
+	wantUnchanged(t, rw, ok)
+}
+
+func TestInheritedEffortRestoresAfterDefaultEcho(t *testing.T) {
+	cfg := testConfig()
+	implicit := config.Route{Model: medium.Model}
+	cfg.Routes[config.TierMedium] = implicit
+	h := newHarness(t, cfg)
+	h.asker.script(answer(mediumTier), answer(mediumTier))
+	h.apply(Command{Op: OpEffort, Session: "th", EffortDelta: "up"})
+	base := config.Route{Model: medium.Model, Effort: config.EffortLow}
+	h.decide(req(base, userMsg("a")), meta("th", "a"))
+	h.engine.SettingsUpdated("th", implicit)
+	rw, ok := h.decide(req(medium, userMsg("a"), userMsg("b")), meta("th", "b"))
+	wantRoute(t, rw, ok, base)
+}
+
+func TestReconnectBeforePinWriteAcknowledgement(t *testing.T) {
+	h := newHarness(t, testConfig())
+	h.apply(Command{Op: OpPin, Session: "th", Tier: config.TierLow})
+	h.decide(req(medium, userMsg("a")), meta("th", "a"))
+	h.engine.SettingsUpdated("th", low)
+	h.apply(Command{Op: OpPin, Session: "th", Tier: config.TierHigh})
+	h.decide(req(low, userMsg("a"), userMsg("b")), meta("th", "b"))
+	if !h.engine.Resumed("th", low) {
+		t.Fatal("previous footer became manual while pin write was pending")
+	}
+}

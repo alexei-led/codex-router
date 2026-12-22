@@ -268,17 +268,18 @@ func (e *Engine) resumed(threadID string, r config.Route) (s Snapshot, resync, m
 		e.log.Info("route seeded", "thread", threadID, "tier", th.tier, "model", r.Model, "effort", r.Effort)
 		return Snapshot{}, true, false
 	}
+	previousFooter := th.footer
 	th.footer = r
 	switch i := th.pendingIndex(r, e.sameSetting); {
 	case i >= 0:
 		th.pending = slices.Clone(th.pending[i+1:])
-		th.pruneExpired()
+		e.pruneExpired(th)
 		return Snapshot{}, true, false
 	case th.manual:
 		th.lastWritten, th.native = r, r
 		return Snapshot{}, false, false
-	case len(th.pending) > 0 && th.expiredEfforts[r] != "":
-		// A reconnect can report the expired effort before the replacement lands.
+	case len(th.pending) > 0 && e.sameSetting(r, previousFooter):
+		// A reconnect can report the last acknowledged footer before the replacement lands.
 		return Snapshot{}, true, false
 	case e.sameSetting(r, th.lastWritten) || e.sameSetting(r, th.native):
 		return Snapshot{}, true, false
@@ -562,8 +563,8 @@ func (e *Engine) begin(th *thread, req *responses.Request, m responses.Meta, pro
 		th.turn, th.stepIndex, th.turnPinned, th.turnOff, th.heldTurn, th.advice = m.TurnID, 0, false, false, false, nil
 		th.turnFixed = false
 		if th.effortTurn != "" && th.effortTurn != m.TurnID {
-			if !th.nativePicked && (th.lastWritten == th.sent || original == th.sent) {
-				th.rememberExpired(th.sent)
+			if !th.nativePicked && (th.lastWritten == th.sent || e.sameSetting(original, th.sent)) {
+				e.rememberExpired(th, th.sent)
 			} else {
 				// A manual pick or pause replaced the routed settings. A missed
 				// footer write alone must not replace the policy incumbent.
@@ -633,9 +634,14 @@ func (e *Engine) begin(th *thread, req *responses.Request, m responses.Meta, pro
 		},
 	}
 	if first {
-		th.turnEcho, th.turnBase = original, th.expiredEfforts[original]
+		th.turnEcho, th.turnBase = original, ""
+		// A queued write alone is not evidence that Codex applied it.
+		// Without footer sync, only the immediately following turn can echo it.
+		if len(th.expiredEfforts) > 0 && (e.sameSetting(original, th.footer) || (expiredEffortControl(st) && e.sameSetting(original, th.sent))) {
+			th.turnBase = th.expiredEfforts[e.setting(original)]
+		}
 	}
-	if original == th.turnEcho {
+	if th.turnBase != "" && e.sameSetting(original, th.turnEcho) {
 		st.inheritedEffort = th.turnBase
 	}
 	if added, ok := req.AddedTokens(th.context); ok && th.contextTotal > 0 {
@@ -1132,13 +1138,13 @@ func (e *Engine) finish(st *step, c cell) Decision {
 	}
 	th.goalContext = st.req.Context()
 	th.sent, th.hasSent = d.Route, true
-	delete(th.expiredEfforts, d.Route)
+	delete(th.expiredEfforts, e.setting(d.Route))
 	if c.effortControl {
 		th.effortBase, th.effortTurn = c.effortBase, st.meta.TurnID
 	} else if th.effortTurn != "" && (expiredEffortControl(st) || d.Route != prev) {
 		if !st.first && th.effortTurn == st.meta.TurnID {
 			// Recovery may reach the provider before its footer write succeeds.
-			th.rememberExpired(prev)
+			e.rememberExpired(th, prev)
 		}
 		th.effortBase, th.effortTurn = config.Route{}, ""
 	}
@@ -1274,17 +1280,17 @@ func (th *thread) knows(r config.Route) bool {
 // A turn can start before an earlier settings write completes. Keep each
 // expired adjustment while it can still be echoed, including the acknowledged
 // footer when a newer write is pending. The pending write queue is bounded.
-func (th *thread) rememberExpired(r config.Route) {
+func (e *Engine) rememberExpired(th *thread, r config.Route) {
 	if th.expiredEfforts == nil {
 		th.expiredEfforts = make(map[config.Route]config.Effort)
 	}
-	th.expiredEfforts[r] = th.effortBase.Effort
-	th.pruneExpired()
+	th.expiredEfforts[e.setting(r)] = th.effortBase.Effort
+	e.pruneExpired(th)
 }
 
-func (th *thread) pruneExpired() {
+func (e *Engine) pruneExpired(th *thread) {
 	for r := range th.expiredEfforts {
-		if r != th.footer && !slices.Contains(th.pending, r) {
+		if !e.sameSetting(r, th.footer) && th.pendingIndex(r, e.sameSetting) < 0 {
 			delete(th.expiredEfforts, r)
 		}
 	}
@@ -1306,14 +1312,14 @@ func sameRoute(a, b config.Route) bool {
 // default the catalog lists for the model and no other effort, so a /model
 // pick of another effort is not taken for an echo. Under e.mu.
 func (e *Engine) sameSetting(a, b config.Route) bool {
-	def := e.cat.Current().Models[a.Model].DefaultEffort
-	orDefault := func(x config.Effort) config.Effort {
-		if x == "" {
-			return def
-		}
-		return x
+	return e.setting(a) == e.setting(b)
+}
+
+func (e *Engine) setting(r config.Route) config.Route {
+	if r.Effort == "" && r.Model != "" {
+		r.Effort = e.cat.Current().Models[r.Model].DefaultEffort
 	}
-	return a.Model == b.Model && orDefault(a.Effort) == orDefault(b.Effort)
+	return r
 }
 
 // holdStep keeps a step of a turn that started held on the route the

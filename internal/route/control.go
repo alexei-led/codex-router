@@ -385,7 +385,7 @@ func (e *Engine) settingsUpdated(threadID string, r config.Route) (s Snapshot, o
 	switch i := th.pendingIndex(r, e.sameSetting); {
 	case i >= 0:
 		th.pending = slices.Clone(th.pending[i+1:])
-		th.pruneExpired()
+		e.pruneExpired(th)
 	case th.manual:
 		th.lastWritten, th.native = r, r
 	case e.sameSetting(r, th.lastWritten):
