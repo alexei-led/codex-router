@@ -381,9 +381,11 @@ func (e *Engine) settingsUpdated(threadID string, r config.Route) (s Snapshot, o
 	if th == nil {
 		return Snapshot{}, false, false
 	}
+	th.footerAcked = th.footerAcked && e.sameSetting(r, th.footer)
 	th.footer = r
 	switch i := th.pendingIndex(r, e.sameSetting); {
 	case i >= 0:
+		th.footerAcked = true
 		th.pending = slices.Clone(th.pending[i+1:])
 		e.pruneExpired(th)
 	case th.manual:

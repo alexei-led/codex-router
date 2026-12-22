@@ -686,11 +686,30 @@ func TestConsecutiveEffortChangesWithPendingFooter(t *testing.T) {
 }
 
 func TestUnsyncedEffortDoesNotOverrideLaterSelection(t *testing.T) {
-	h := newHarness(t, testConfig(), func(d *Deps) { d.Classifier = nil })
+	h := newHarness(t, testConfig())
+	h.asker.script(answer(mediumTier), answer(mediumTier), answer(mediumTier))
 	h.apply(Command{Op: OpEffort, Session: "th", EffortDelta: "up"})
 	h.decide(req(medium, userMsg("a")), meta("th", "a"))
 	h.decide(req(medium, userMsg("a"), userMsg("b")), meta("th", "b"))
 	rw, ok := h.decide(req(debug, userMsg("a"), userMsg("b"), userMsg("c")), meta("th", "c"))
+	wantUnchanged(t, rw, ok)
+	if h.engine.SnapshotFor("th").Mode != ModeManual {
+		t.Fatal("manual selection not detected")
+	}
+}
+
+func TestNativeEffortIsNotAnAcknowledgedWrite(t *testing.T) {
+	h := newHarness(t, config.Default(), func(d *Deps) { d.Classifier = nil })
+	items := []responses.Item{userMsg("a")}
+	h.apply(Command{Op: OpPin, Session: "th", Tier: config.TierLow})
+	h.decide(req(low, items...), meta("th", "a"))
+	h.apply(Command{Op: OpEffort, Session: "th", EffortDelta: "down"})
+	items = append(items, userMsg("b"))
+	h.decide(req(low, items...), meta("th", "b"))
+	h.apply(Command{Op: OpPin, Session: "th", Tier: config.TierHigh})
+	items = append(items, userMsg("c"))
+	h.decide(req(low, items...), meta("th", "c"))
+	rw, ok := h.decide(req(low, append(items, userMsg("d"))...), meta("th", "d"))
 	wantUnchanged(t, rw, ok)
 }
 
@@ -717,5 +736,17 @@ func TestReconnectBeforePinWriteAcknowledgement(t *testing.T) {
 	h.decide(req(low, userMsg("a"), userMsg("b")), meta("th", "b"))
 	if !h.engine.Resumed("th", low) {
 		t.Fatal("previous footer became manual while pin write was pending")
+	}
+}
+
+func TestRepeatedEffortEchoWithoutNotification(t *testing.T) {
+	h := newHarness(t, testConfig(), func(d *Deps) { d.Classifier = nil })
+	h.apply(Command{Op: OpEffort, Session: "th", EffortDelta: "up"})
+	items := []responses.Item{userMsg("a")}
+	h.decide(req(medium, items...), meta("th", "a"))
+	for _, id := range []string{"b", "c"} {
+		items = append(items, userMsg(id))
+		rw, ok := h.decide(req(debug, items...), meta("th", id))
+		wantRoute(t, rw, ok, medium)
 	}
 }

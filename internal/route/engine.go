@@ -141,6 +141,7 @@ type thread struct {
 	lastWritten config.Route
 	pending     []config.Route // writes not echoed yet
 	footer      config.Route
+	footerAcked bool // current footer confirmed a router write
 
 	paused        bool               // routing paused for this thread alone
 	mode          config.RoutingMode // the session's routing mode override, "" for none
@@ -269,16 +270,18 @@ func (e *Engine) resumed(threadID string, r config.Route) (s Snapshot, resync, m
 		return Snapshot{}, true, false
 	}
 	previousFooter := th.footer
+	th.footerAcked = th.footerAcked && e.sameSetting(r, th.footer)
 	th.footer = r
 	switch i := th.pendingIndex(r, e.sameSetting); {
 	case i >= 0:
+		th.footerAcked = true
 		th.pending = slices.Clone(th.pending[i+1:])
 		e.pruneExpired(th)
 		return Snapshot{}, true, false
 	case th.manual:
 		th.lastWritten, th.native = r, r
 		return Snapshot{}, false, false
-	case len(th.pending) > 0 && e.sameSetting(r, previousFooter):
+	case len(th.pending) > 0 && (e.sameSetting(r, previousFooter) || (th.turnBase != "" && e.sameSetting(r, th.turnEcho))):
 		// A reconnect can report the last acknowledged footer before the replacement lands.
 		return Snapshot{}, true, false
 	case e.sameSetting(r, th.lastWritten) || e.sameSetting(r, th.native):
@@ -294,6 +297,7 @@ func (e *Engine) resumed(threadID string, r config.Route) (s Snapshot, resync, m
 func (e *Engine) pick(th *thread, r config.Route) {
 	e.fence(th)
 	th.manual, th.pending, th.lastWritten, th.native = true, nil, r, r
+	th.footerAcked = false
 	clear(th.expiredEfforts)
 	th.nativePicked = true
 	th.autoTarget = config.Route{}
@@ -515,6 +519,9 @@ func (e *Engine) begin(th *thread, req *responses.Request, m responses.Meta, pro
 	// carry the settings the turn started with, not the seeded ones.
 	seen, newTurn := th.codexTurn != "", th.codexTurn != m.TurnID
 	th.codexTurn = m.TurnID
+	// An adjusted request may arrive even if its settings notification was
+	// lost. Keep recognizing that echo until a different turn setting arrives.
+	repeatedEcho := th.turnBase != "" && !e.sameSetting(original, th.native) && th.expiredEfforts[e.setting(original)] != "" && e.sameSetting(original, th.turnEcho)
 	picked := false
 	switch {
 	case th.native.Model == "":
@@ -524,7 +531,7 @@ func (e *Engine) begin(th *thread, req *responses.Request, m responses.Meta, pro
 			th.held = true
 			e.log.Info("route held unseeded", "thread", th.id, "tier", th.tier, "model", original.Model, "effort", original.Effort)
 		}
-	case seen && newTurn && !th.manual && !th.knows(original):
+	case seen && newTurn && !th.manual && !repeatedEcho && !th.knows(original):
 		// A turn runs on the settings it started with, so only its first
 		// step can show a /model pick. This one catches the picks
 		// thread/settings/updated did not report: the brain was not
@@ -635,9 +642,10 @@ func (e *Engine) begin(th *thread, req *responses.Request, m responses.Meta, pro
 	}
 	if first {
 		th.turnEcho, th.turnBase = original, ""
-		// A queued write alone is not evidence that Codex applied it.
-		// Without footer sync, only the immediately following turn can echo it.
-		if len(th.expiredEfforts) > 0 && (e.sameSetting(original, th.footer) || (expiredEffortControl(st) && e.sameSetting(original, th.sent))) {
+		// Queued writes alone cannot distinguish an echo from a later pick.
+		acknowledged := th.footerAcked && e.sameSetting(original, th.footer)
+		firstEcho := expiredEffortControl(st) && e.sameSetting(original, th.sent)
+		if repeatedEcho || acknowledged || firstEcho {
 			th.turnBase = th.expiredEfforts[e.setting(original)]
 		}
 	}
@@ -1271,10 +1279,10 @@ func (e *Engine) noteLatency(a *classifier.Advice) {
 }
 
 // knows says Codex may run on r without a /model pick: the route the
-// app-server last reported, one the router wrote, echoed or not, or the
-// thread's native route.
+// app-server last reported, the latest write, or the
+// thread's native route. Older pending writes are evidence only with footer sync.
 func (th *thread) knows(r config.Route) bool {
-	return sameRoute(r, th.footer) || sameRoute(r, th.lastWritten) || sameRoute(r, th.native) || th.pendingIndex(r, sameRoute) >= 0
+	return sameRoute(r, th.footer) || sameRoute(r, th.lastWritten) || sameRoute(r, th.native) || (th.footerAcked && th.pendingIndex(r, sameRoute) >= 0)
 }
 
 // A turn can start before an earlier settings write completes. Keep each
