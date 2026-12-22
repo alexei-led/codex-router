@@ -150,17 +150,20 @@ type thread struct {
 	effortVersion uint64             // distinguishes an update queued during a turn
 	effortBase    config.Route       // unadjusted route after a one-turn effort control
 	effortTurn    string             // turn where the one-turn effort control applies
-	expiryRoute   config.Route       // adjusted settings still echoed until the footer is restored
-	expiryEffort  config.Effort      // unadjusted effort for inherited route targets
-	project       config.RoutingMode // the mode the project file set at the last turn's start
-	projectErr    string             // why the project file was ignored, "" when it was not
-	held          bool               // seeded: keeps its route until a reply measures the cache
-	account       string             // the account hash the thread is bound to, "" until one is seen
-	pin           *config.Tier       // the next turn's tier; its first step consumes it
-	lastActive    time.Time          // the last user step or reply; zero until the first step
-	stats         tally
-	recent        []Decision
-	last          *Decision
+
+	expiredEfforts map[config.Route]config.Effort // base efforts for the footer and outstanding writes
+	turnEcho       config.Route                   // settings at turn start, independent of later footer updates
+	turnBase       config.Effort
+
+	project    config.RoutingMode // the mode the project file set at the last turn's start
+	projectErr string             // why the project file was ignored, "" when it was not
+	held       bool               // seeded: keeps its route until a reply measures the cache
+	account    string             // the account hash the thread is bound to, "" until one is seen
+	pin        *config.Tier       // the next turn's tier; its first step consumes it
+	lastActive time.Time          // the last user step or reply; zero until the first step
+	stats      tally
+	recent     []Decision
+	last       *Decision
 }
 
 // mark is where the running route started: the request count and the item
@@ -269,11 +272,12 @@ func (e *Engine) resumed(threadID string, r config.Route) (s Snapshot, resync, m
 	switch i := th.pendingIndex(r, e.sameSetting); {
 	case i >= 0:
 		th.pending = slices.Clone(th.pending[i+1:])
+		th.pruneExpired()
 		return Snapshot{}, true, false
 	case th.manual:
 		th.lastWritten, th.native = r, r
 		return Snapshot{}, false, false
-	case len(th.pending) > 0 && e.sameSetting(r, th.expiryRoute):
+	case len(th.pending) > 0 && th.expiredEfforts[r] != "":
 		// A reconnect can report the expired effort before the replacement lands.
 		return Snapshot{}, true, false
 	case e.sameSetting(r, th.lastWritten) || e.sameSetting(r, th.native):
@@ -289,6 +293,7 @@ func (e *Engine) resumed(threadID string, r config.Route) (s Snapshot, resync, m
 func (e *Engine) pick(th *thread, r config.Route) {
 	e.fence(th)
 	th.manual, th.pending, th.lastWritten, th.native = true, nil, r, r
+	clear(th.expiredEfforts)
 	th.nativePicked = true
 	th.autoTarget = config.Route{}
 	e.log.Info("route manual", "thread", th.id, "model", r.Model, "effort", r.Effort)
@@ -556,13 +561,9 @@ func (e *Engine) begin(th *thread, req *responses.Request, m responses.Meta, pro
 		old, th.review = th.review, nil
 		th.turn, th.stepIndex, th.turnPinned, th.turnOff, th.heldTurn, th.advice = m.TurnID, 0, false, false, false, nil
 		th.turnFixed = false
-		if (original != th.expiryRoute && len(th.pending) == 0) || th.nativePicked || th.lastWritten != th.sent {
-			th.expiryRoute, th.expiryEffort = config.Route{}, ""
-		}
 		if th.effortTurn != "" && th.effortTurn != m.TurnID {
-			if !th.nativePicked && th.lastWritten == th.sent {
-				// The adjusted write may still be in flight when this turn begins.
-				th.expiryRoute, th.expiryEffort = th.sent, th.effortBase.Effort
+			if !th.nativePicked && (th.lastWritten == th.sent || original == th.sent) {
+				th.rememberExpired(th.sent)
 			} else {
 				// A manual pick or pause replaced the routed settings. A missed
 				// footer write alone must not replace the policy incumbent.
@@ -631,8 +632,11 @@ func (e *Engine) begin(th *thread, req *responses.Request, m responses.Meta, pro
 			FailureFrom:  th.failureFrom,
 		},
 	}
-	if original == th.expiryRoute {
-		st.inheritedEffort = th.expiryEffort
+	if first {
+		th.turnEcho, th.turnBase = original, th.expiredEfforts[original]
+	}
+	if original == th.turnEcho {
+		st.inheritedEffort = th.turnBase
 	}
 	if added, ok := req.AddedTokens(th.context); ok && th.contextTotal > 0 {
 		// The measured total already includes the previous output. Counting
@@ -1128,15 +1132,13 @@ func (e *Engine) finish(st *step, c cell) Decision {
 	}
 	th.goalContext = st.req.Context()
 	th.sent, th.hasSent = d.Route, true
-	if d.Route == th.expiryRoute {
-		th.expiryRoute, th.expiryEffort = config.Route{}, ""
-	}
+	delete(th.expiredEfforts, d.Route)
 	if c.effortControl {
 		th.effortBase, th.effortTurn = c.effortBase, st.meta.TurnID
 	} else if th.effortTurn != "" && (expiredEffortControl(st) || d.Route != prev) {
 		if !st.first && th.effortTurn == st.meta.TurnID {
 			// Recovery may reach the provider before its footer write succeeds.
-			th.expiryRoute, th.expiryEffort = prev, th.effortBase.Effort
+			th.rememberExpired(prev)
 		}
 		th.effortBase, th.effortTurn = config.Route{}, ""
 	}
@@ -1267,6 +1269,25 @@ func (e *Engine) noteLatency(a *classifier.Advice) {
 // thread's native route.
 func (th *thread) knows(r config.Route) bool {
 	return sameRoute(r, th.footer) || sameRoute(r, th.lastWritten) || sameRoute(r, th.native) || th.pendingIndex(r, sameRoute) >= 0
+}
+
+// A turn can start before an earlier settings write completes. Keep each
+// expired adjustment while it can still be echoed, including the acknowledged
+// footer when a newer write is pending. The pending write queue is bounded.
+func (th *thread) rememberExpired(r config.Route) {
+	if th.expiredEfforts == nil {
+		th.expiredEfforts = make(map[config.Route]config.Effort)
+	}
+	th.expiredEfforts[r] = th.effortBase.Effort
+	th.pruneExpired()
+}
+
+func (th *thread) pruneExpired() {
+	for r := range th.expiredEfforts {
+		if r != th.footer && !slices.Contains(th.pending, r) {
+			delete(th.expiredEfforts, r)
+		}
+	}
 }
 
 // pendingIndex is the first pending write that r matches under same, or -1.

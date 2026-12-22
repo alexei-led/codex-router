@@ -388,7 +388,7 @@ func TestReviewDoesNotUndoEffortWithinTurn(t *testing.T) {
 }
 
 func TestExpiredEffortDoesNotOverrideManualOrPausedRoute(t *testing.T) {
-	for _, action := range []string{"manual", "pause"} {
+	for _, action := range []string{"manual", "pause", "pause-pending"} {
 		t.Run(action, func(t *testing.T) {
 			h := newHarness(t, testConfig(), func(d *Deps) { d.Classifier = nil })
 			h.apply(Command{Op: OpEffort, Session: "th", EffortDelta: "up"})
@@ -404,6 +404,11 @@ func TestExpiredEffortDoesNotOverrideManualOrPausedRoute(t *testing.T) {
 			}
 			h.apply(Command{Op: OpResume, Session: "th"})
 			items = append(items, userMsg("resume"))
+			if action == "pause-pending" {
+				rw, ok := h.decide(req(debug, items...), meta("th", "t2"))
+				wantRoute(t, rw, ok, medium)
+				return
+			}
 			rw, ok := h.decide(req(next, items...), meta("th", "t2"))
 			wantUnchanged(t, rw, ok)
 			if d := h.last(); d.Route != next {
@@ -658,5 +663,24 @@ func TestVetoedReviewDoesNotDeferTheNextUpgrade(t *testing.T) {
 	h.decide(req(r, append(items, userMsg("continue"))...), meta("th", "b"))
 	if got := h.last().Route; got.Model != terra || got.Effort != config.EffortXHigh {
 		t.Fatalf("next upgrade = %v", got)
+	}
+}
+
+func TestConsecutiveEffortChangesWithPendingFooter(t *testing.T) {
+	h := newHarness(t, testConfig(), func(d *Deps) { d.Classifier = nil })
+	h.apply(Command{Op: OpEffort, Session: "th", EffortDelta: "up"})
+	h.decide(req(medium, userMsg("a")), meta("th", "a"))
+	h.engine.SettingsUpdated("th", debug)
+	h.apply(Command{Op: OpEffort, Session: "th", EffortDelta: "down"})
+	h.decide(req(debug, userMsg("a"), userMsg("b")), meta("th", "b"))
+	h.decide(req(debug, userMsg("a"), userMsg("b"), userMsg("c")), meta("th", "c"))
+	if !h.engine.Resumed("th", debug) {
+		t.Fatal("previously acknowledged effort became a manual pick")
+	}
+	rw, ok := h.decide(req(debug, userMsg("a"), userMsg("b"), userMsg("c"), userMsg("d")), meta("th", "d"))
+	wantRoute(t, rw, ok, medium)
+	h.engine.SettingsUpdated("th", medium)
+	if h.engine.Resumed("th", debug) {
+		t.Fatal("actual user pick ignored after successful restore")
 	}
 }
