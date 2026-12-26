@@ -210,7 +210,7 @@ A mode change does not switch the route at once. The next turns pass the same ch
 
 ### Choose a routing engine
 
-The engine controls how each classifier answer selects an eligible model and effort. `table` runs the configured routes and the existing switch policy. `shadow` also computes an Auto proposal and shows the comparison in the session detail, while dispatch follows Table. `auto` uses the proposal. It prefers a stronger supported effort on the current model for an ordinary upgrade, then estimates the model move and return cost. A hard upgrade can still use another model. Compatibility, context fit, pins, pauses, and manual picks continue to apply.
+The engine controls how each classifier answer selects an eligible model and effort. `table` runs the configured routes and the existing switch policy. `shadow` also computes an Auto proposal and shows the comparison in the session detail, while dispatch follows Table. `auto` uses the proposal. For an ordinary upgrade it tries a stronger supported effort on the current model up to `xhigh`, then considers the model move and return cost. You can still choose `max` on a model that supports it. A hard upgrade can still use another model. Compatibility, context fit, pins, pauses, and manual picks continue to apply.
 
 The default engine is `table`. Change the focused session from the Policy view with `e`, then choose `1 table`, `2 shadow`, `3 auto`, or `4 default`. The default choice clears a session override. Set it from a shell with `codex-router ctl engine table|shadow|auto|default`. The selected engine and its source appear in Policy. When a recent route has a comparison, the session detail also shows both proposals and any Auto hold reason, cache-loss tokens, or price estimate. When Consultant is configured, it can show the bounded advice cost next to the estimated switching increment. The preview requires an adviser declared above the current model in `routes` and present in the compatible live Codex catalog. The manual command does not have this requirement. Missing prices appear as missing coverage in Usage.
 
@@ -255,7 +255,7 @@ Check these before you rely on it:
 
 ### `model_context_window`
 
-If `~/.codex/config.toml` sets `model_context_window`, Codex sizes its context from that value whatever model the router picks. Remove it, or keep it no larger than the smallest window among your routes. See [configuration](configuration.md#model_context_window).
+The router uses Codex's `model_context_window` for fit checks and caps it at each model's advertised maximum when available. If the setting is absent, the router uses the model's base window. See [configuration](configuration.md#model_context_window).
 
 ## Use
 

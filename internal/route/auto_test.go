@@ -298,6 +298,28 @@ func TestAutoKeepsTableRouteWhenCurrentModelCannotFit(t *testing.T) {
 	}
 }
 
+func TestAutoLeavesMaxEffortToTheUser(t *testing.T) {
+	cfg := testConfig()
+	cat, err := catalog.Parse([]byte(testCatalog))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := cat.Models[medium.Model]
+	m.ReasoningLevels = append(m.ReasoningLevels, catalog.ReasoningLevel{Effort: config.EffortMax})
+	cat.Models[medium.Model] = m
+	e := New(Deps{Config: cfg})
+	inc := running{tier: config.TierMedium, route: config.Route{Model: medium.Model, Effort: config.EffortXHigh}}
+	st := &step{th: &thread{id: "th"}, cfg: cfg, cat: cat, req: &responses.Request{}, original: inc.route, tokens: 10_000, policy: cfg.Policy}
+	table := cell{tier: config.TierHigh, route: high, reason: policy.ReasonUpgrade}
+	if chosen, _ := e.autoProposal(st, inc, table); chosen.route != table.route {
+		t.Fatalf("Auto picked %v, want %v", chosen.route, table.route)
+	}
+	st.effortDelta = "up"
+	if chosen := e.applyTurnEffort(st, cell{route: inc.route}); chosen.route.Effort != config.EffortMax {
+		t.Fatalf("explicit effort up picked %v, want max", chosen.route)
+	}
+}
+
 func TestEffortExpiryWithInheritedRouteKeepsBaseForWholeTurn(t *testing.T) {
 	cfg := testConfig()
 	cfg.Routes[config.TierMedium] = config.Route{Model: medium.Model}

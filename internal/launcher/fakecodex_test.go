@@ -162,7 +162,13 @@ func serveRPC(ctx context.Context, ws *websocket.Conn) {
 			if provider == "" {
 				provider = proxy.ProviderID
 			}
-			send(map[string]any{"id": *m.ID, "result": map[string]any{"config": map[string]any{"model_provider": provider}}})
+			cfg := map[string]any{"model_provider": provider}
+			var params struct{ Cwd string }
+			cwd, _ := os.Getwd()
+			if json.Unmarshal(m.Params, &params) == nil && cwd != "" && params.Cwd == cwd {
+				cfg["model_context_window"] = 600000
+			}
+			send(map[string]any{"id": *m.ID, "result": map[string]any{"config": cfg}})
 		case "thread/resume":
 			writeRecord("resume", m.Params)
 			if os.Getenv(envResumeFail) != "" {

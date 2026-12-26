@@ -94,19 +94,28 @@ func TestGroupOf(t *testing.T) {
 
 func TestWindow(t *testing.T) {
 	c := loadFixture(t)
+	c.Models["uncapped"] = catalog.Model{ContextWindow: 272000, EffectivePercent: 95}
+	var store catalog.Store
 	tests := []struct {
-		slug string
-		want int
-		ok   bool
+		slug     string
+		override int
+		want     int
+		ok       bool
 	}{
-		{"gpt-6.2-sol", 475000, true},
-		{"gpt-6-luna", 258400, true},
-		{"unknown", 0, false},
+		{"gpt-6.2-sol", 0, 475000, true},
+		{"gpt-6-luna", 0, 258400, true},
+		{"gpt-6.2-sol", 800000, 760000, true},
+		{"gpt-6.2-sol", 1000000, 828400, true},
+		{"gpt-6.2-sol", 200000, 190000, true},
+		{"uncapped", 500000, 475000, true},
+		{"unknown", 500000, 0, false},
 	}
 	for _, tt := range tests {
-		got, ok := c.Window(tt.slug)
+		store.SetContextWindow(tt.override)
+		store.Set(c) // Catalog refreshes retain the Codex setting.
+		got, ok := store.Current().Window(tt.slug)
 		if got != tt.want || ok != tt.ok {
-			t.Errorf("Window(%q) = %d, %v; want %d, %v", tt.slug, got, ok, tt.want, tt.ok)
+			t.Errorf("Window(%q) with override %d = %d, %v; want %d, %v", tt.slug, tt.override, got, ok, tt.want, tt.ok)
 		}
 	}
 }

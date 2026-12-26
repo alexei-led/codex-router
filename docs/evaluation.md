@@ -2,6 +2,12 @@
 
 These results inform the default routes. They are small tests, not a claim about real session savings.
 
+## v0.16.0 context and routing checks
+
+Synthetic regressions check that a new turn's client metadata allows reuse of the measured input prefix, and that a 400K-token request can switch models when the configured context window makes it fit. Separate checks cover Auto's `xhigh` ceiling, one-turn effort controls and the difference between a command refusal and a real nonzero exit.
+
+Codex 0.180.0's App Server reused the measured prefix on the second turn in Table, Shadow and Auto against a loopback Responses fixture. Table and Shadow dispatched Terra medium. Shadow previewed Luna xhigh, which Auto dispatched. Each engine classified once per turn. Run `go test -tags live ./scripts/live -run TestCodexEngines -v` to reproduce.
+
 ## v0.15.0 engine and classifier checks
 
 The installed Codex 0.179.0 App Server ran two synthetic turns per engine against a local Responses fixture. The second turn dispatched Terra medium in Table and Shadow. Shadow previewed Luna xhigh, which Auto dispatched. Each engine used two classifications for the two turns. Reproduce with `go test -tags live ./scripts/live -run TestCodexEngines -v` on a machine with Codex installed.

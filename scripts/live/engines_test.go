@@ -57,7 +57,13 @@ func TestCodexEngines(t *testing.T) {
 			cfg.Baseline = config.TierLow
 			cfg.Policy.UpgradeVotes = 1
 			asker := &smokeAsker{}
-			log := slog.New(slog.DiscardHandler)
+			var logs bytes.Buffer
+			log := slog.New(slog.NewTextHandler(&logs, nil))
+			defer func() {
+				if !t.Failed() && !bytes.Contains(logs.Bytes(), []byte("contextSource=measured-prefix")) {
+					t.Error("the second turn did not reuse the measured context prefix")
+				}
+			}()
 			eng := route.New(route.Deps{Config: cfg, Catalog: catalog, Classifier: asker, Logger: log})
 			var sentMu sync.Mutex
 			var sent []config.Route
@@ -256,7 +262,7 @@ stream_max_retries = 0
 	app := &smokeApp{dir: dir, in: json.NewEncoder(in), out: json.NewDecoder(out)}
 	var version struct{ UserAgent string }
 	app.call(t, "initialize", map[string]any{
-		"clientInfo":   map[string]string{"name": "router-live", "version": "0.15.0"},
+		"clientInfo":   map[string]string{"name": "router-live", "version": "0.16.0"},
 		"capabilities": map[string]bool{"experimentalApi": true},
 	}, &version)
 	t.Logf("Codex App Server reports %s", version.UserAgent)

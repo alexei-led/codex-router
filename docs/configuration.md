@@ -41,7 +41,7 @@ Because objects merge, `"policy": {"minDwellRequests": 6}` changes one field. Be
 | `baseline`    | tier                              | `medium`                                                     | Tier of the route used when no thread model is known, and the target of the upward context fix. |
 | `routes`      | map tier to route                 | see below                                                    | Model and effort per tier. All four tiers must exist.                                           |
 | `activities`  | map activity to map tier to route | none (default-owned preferences below)                       | Per-activity override of a tier's route. Optional.                                              |
-| `prices`      | map model to price                | `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-6-luna`                 | USD list prices for the per-reply estimate. Optional.                                           |
+| `prices`      | map model to price                | Luna, Terra, Sol and Astra models listed below             | USD list prices for the per-reply estimate. Optional.                                           |
 | `policy`      | object                            | see below                                                    | Switching thresholds.                                                                           |
 | `mode`        | `cost`, `balanced`, `quality`     | not set (`balanced`)                                         | The profile's routing mode. See [mode and modes](#mode-and-modes).                              |
 | `modes`       | map mode to policy and route overrides | `cost`, `quality`                                         | Policy fields and optional model/effort targets each mode replaces. See [mode and modes](#mode-and-modes). |
@@ -53,7 +53,7 @@ Because objects merge, `"policy": {"minDwellRequests": 6}` changes one field. Be
 | `proxy`       | object                            | `port` 0, `upstream` unset, `cacheDiagnostics` false          | Proxy listener, backend and cache diagnostics.                                                  |
 | `codexBin`    | string                            | `codex` on `PATH`                                            | The Codex executable. Optional.                                                                 |
 
-Tiers, weakest first: `micro`, `low`, `medium`, `high`. Activities: `code`, `debug`, `explore`, `plan`, `review`, `ops`, `docs`. Efforts: `low`, `medium`, `high`, `xhigh`, `max`. The live catalog must advertise `max` for the model.
+Tiers, weakest first: `micro`, `low`, `medium`, `high`. Activities: `code`, `debug`, `explore`, `plan`, `review`, `ops`, `docs`. Efforts: `low`, `medium`, `high`, `xhigh`, `max`. Auto stops its automatic effort increases at `xhigh`. An explicit choice of `max` requires live catalog support for the model.
 
 ### routes and activities
 
@@ -92,8 +92,10 @@ Set `input`, `cachedInput`, and `output` in USD per million tokens. They drive l
 | --- | ---: | ---: | ---: |
 | `gpt-6-luna` | 0.10 | 0.01 | 0.50 |
 | `gpt-6.1-terra` | 1 | 0.05 | 5 |
-| `gpt-6.2-sol` | 2 | 0.10 | 10 |
+| `gpt-6.1-sol`, `gpt-6.2-sol` | 2 | 0.10 | 10 |
+| `gpt-6-sol` | 2 | 0.20 | 10 |
 | `gpt-6.2-astra`, `gpt-6.3-astra` | 8 | 0.40 | 40 |
+| `gpt-6-astra` | 10 | 1.00 | 50 |
 
 The built-in `longContextThreshold` is 272,000 input tokens. Above it, `longInput`, `longCachedInput` and `longOutput` apply to the full request. Input and cached input double, and output increases by 50%. `serviceTiers` maps a reviewed tier to a multiplier, such as `{"fast": 2, "priority": 2, "batch": 0.5}` for Astra. Luna, Terra and Sol use the same multipliers. Only `fast`, `priority` and `batch` can be configured. Other service tiers remain unpriced. Estimates exclude cache writes and regional premiums. Sources are the [OpenAI API list prices](https://developers.openai.com/api/docs/pricing) and [Model Cards revision f51925e](https://github.com/alexei-led/model-cards/tree/f51925e/openai).
 
@@ -365,9 +367,9 @@ The value must be an `https` URL with a host and no credentials, query or fragme
 
 Advice only. The router never edits this key: `codex-router setup` changes `config.toml` only inside its own marked blocks.
 
-If you set `model_context_window` in `~/.codex/config.toml`, Codex sizes its context from that number whatever model the router picks. After a switch to a model with a smaller window, Codex would then send a thread that is too large for it. The fit guard rejects routes that are too small. Remove `model_context_window` to let Codex use the routed model's catalog entry. If you keep it, set it no larger than the smallest window among your routes.
+The fit guard uses Codex's `model_context_window` when set. For each model, it caps the setting at the advertised `max_context_window` when available, then applies the model's effective context percentage. With no override it uses the catalog's base window and effective percentage.
 
-The router uses the catalog's base window and effective percentage, not its maximum-window metadata or this native override. Once a successful response measures an unchanged input prefix, the fit estimate uses that measured total plus appended content; otherwise it uses the conservative full-body estimate. An effort-only change on the current model keeps its native context policy. See [context fit](architecture.md#from-request-to-route).
+The launcher reads the private app-server's effective configuration for the launch directory at startup. Whole-home mode and the standalone proxy read the top-level value in that Codex home's `config.toml` at startup. Once a successful response measures an unchanged input prefix, the fit estimate uses that measured total plus appended content. Otherwise it uses the conservative full-body estimate. An effort-only change on the current model keeps its native context policy. See [context fit](architecture.md#from-request-to-route).
 
 ## Environment
 

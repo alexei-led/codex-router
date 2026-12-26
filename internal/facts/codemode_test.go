@@ -108,6 +108,21 @@ func TestExtractFailureCodeMode(t *testing.T) {
 			cell("c2", patchCell), cellOut("c2", scriptCompleted("0.1")...),
 			cell("c3", goTestCell), cellOut("c3", "Script failed\nWall time 0.4 seconds\nOutput:\n", "TypeError: x is undefined"),
 		}, 6},
+		{"process creation refused", []responses.Item{
+			user("fix it"), cell("c1", goTestCell), cellOut("c1", `Script error: exec_command failed: CreateProcess { message: "Rejected(test refusal)" }`),
+			cell("c2", patchCell), cellOut("c2", scriptCompleted("0.1")...),
+			cell("c3", goTestCell), cellOut("c3", `Script error: exec_command failed: CreateProcess { message: "Rejected(test refusal)" }`),
+		}, -1},
+		{"hook refused", []responses.Item{
+			user("fix it"), cell("c1", goTestCell), cellOut("c1", "Script failed\nOutput:\nCommand blocked by PreToolUse hook"),
+			cell("c2", patchCell), cellOut("c2", scriptCompleted("0.1")...),
+			cell("c3", goTestCell), cellOut("c3", "Script failed\nOutput:\nCommand blocked by PreToolUse hook"),
+		}, -1},
+		{"refusal after a real command failure", []responses.Item{
+			user("fix it"), cell("c1", goTestCell), cellOut("c1", "Script failed\nOutput:\nexit_code=2\nCommand blocked by PreToolUse hook"),
+			cell("c2", patchCell), cellOut("c2", scriptCompleted("0.1")...),
+			cell("c3", goTestCell), cellOut("c3", "Script failed\nOutput:\nexit_code=2\nCommand blocked by PreToolUse hook"),
+		}, 6},
 		{"running cell is not a failure", []responses.Item{
 			user("fix it"), cell("c1", goTestCell), cellOut("c1", "Script running with cell ID 3\nWall time 10.0 seconds\nOutput:\n"),
 			cell("c2", patchCell), cellOut("c2", scriptCompleted("0.1")...),

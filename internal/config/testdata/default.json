@@ -19,6 +19,20 @@
     }
   },
   "prices": {
+    "gpt-6-astra": {
+      "input": 10,
+      "cachedInput": 1,
+      "output": 50,
+      "longContextThreshold": 272000,
+      "longInput": 20,
+      "longCachedInput": 2,
+      "longOutput": 75,
+      "serviceTiers": {
+        "batch": 0.5,
+        "fast": 2,
+        "priority": 2
+      }
+    },
     "gpt-6-luna": {
       "input": 0.1,
       "cachedInput": 0.01,
@@ -27,6 +41,34 @@
       "longInput": 0.2,
       "longCachedInput": 0.02,
       "longOutput": 0.75,
+      "serviceTiers": {
+        "batch": 0.5,
+        "fast": 2,
+        "priority": 2
+      }
+    },
+    "gpt-6-sol": {
+      "input": 2,
+      "cachedInput": 0.2,
+      "output": 10,
+      "longContextThreshold": 272000,
+      "longInput": 4,
+      "longCachedInput": 0.4,
+      "longOutput": 15,
+      "serviceTiers": {
+        "batch": 0.5,
+        "fast": 2,
+        "priority": 2
+      }
+    },
+    "gpt-6.1-sol": {
+      "input": 2,
+      "cachedInput": 0.1,
+      "output": 10,
+      "longContextThreshold": 272000,
+      "longInput": 4,
+      "longCachedInput": 0.2,
+      "longOutput": 15,
       "serviceTiers": {
         "batch": 0.5,
         "fast": 2,

@@ -62,7 +62,8 @@ type Group struct {
 
 // Catalog is a parsed /models body.
 type Catalog struct {
-	Models map[string]Model
+	Models        map[string]Model
+	contextWindow int
 }
 
 // Source is what consumers read the current catalog through.
@@ -133,14 +134,25 @@ func (c Catalog) Compatible(a, b string) bool {
 	return okA && okB && ga == gb
 }
 
-// Window is the usable context in tokens: context_window x percent / 100.
+// Window is the usable context in tokens, after applying the Codex override
+// and reserving the model's advertised headroom.
 // A missing model, or a non-positive window or percent, is unknown.
 func (c Catalog) Window(slug string) (int, bool) {
 	m, ok := c.Models[slug]
-	if !ok || m.ContextWindow <= 0 || m.EffectivePercent <= 0 {
+	if !ok || m.EffectivePercent <= 0 {
 		return 0, false
 	}
-	return m.ContextWindow * m.EffectivePercent / 100, true
+	window := m.ContextWindow
+	if c.contextWindow > 0 {
+		window = c.contextWindow
+		if m.MaxContextWindow > 0 {
+			window = min(window, m.MaxContextWindow)
+		}
+	}
+	if window <= 0 {
+		return 0, false
+	}
+	return window/100*m.EffectivePercent + window%100*m.EffectivePercent/100, true
 }
 
 // Store holds the current catalog for concurrent readers and writers.
@@ -156,9 +168,17 @@ func (s *Store) Current() Catalog {
 	return s.c
 }
 
+// SetContextWindow sets the native Codex override independently of catalog refreshes.
+func (s *Store) SetContextWindow(tokens int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.c.contextWindow = tokens
+}
+
 // Set replaces the catalog.
 func (s *Store) Set(c Catalog) {
 	s.mu.Lock()
+	c.contextWindow = s.c.contextWindow
 	s.c = c
 	s.mu.Unlock()
 }

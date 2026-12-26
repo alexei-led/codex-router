@@ -87,7 +87,7 @@ type Dialer interface {
 // API is what the launcher uses; Client implements it.
 type API interface {
 	Initialize(ctx context.Context) error
-	Provider(ctx context.Context) (string, error)
+	Config(ctx context.Context, cwd string) (Config, error)
 	Resume(ctx context.Context, threadID string) (Resumed, error)
 	UpdateSettings(ctx context.Context, threadID string, s Settings) error
 	Updates() <-chan SettingsUpdated
@@ -260,18 +260,26 @@ func (c *Client) Initialize(ctx context.Context) error {
 	return c.write(ctx, message{Method: MethodInitialized})
 }
 
-// Provider reads the effective provider without requesting configuration layers.
+// Config is the subset of effective Codex settings the launcher needs.
+type Config struct {
+	Provider      string `json:"model_provider"`
+	ContextWindow int    `json:"model_context_window"`
+}
+
+// Config reads the effective settings without requesting configuration layers.
 // Startup flags can be overridden by managed configuration.
-func (c *Client) Provider(ctx context.Context) (string, error) {
+func (c *Client) Config(ctx context.Context, cwd string) (Config, error) {
+	params := struct {
+		IncludeLayers bool   `json:"includeLayers"`
+		Cwd           string `json:"cwd,omitempty"`
+	}{Cwd: cwd}
 	var result struct {
-		Config struct {
-			Provider string `json:"model_provider"`
-		} `json:"config"`
+		Config Config `json:"config"`
 	}
-	if err := c.call(ctx, MethodConfigRead, map[string]bool{"includeLayers": false}, &result); err != nil {
-		return "", err
+	if err := c.call(ctx, MethodConfigRead, params, &result); err != nil {
+		return Config{}, err
 	}
-	return result.Config.Provider, nil
+	return result.Config, nil
 }
 
 // Resume subscribes this client to a thread's turn and settings
