@@ -30,11 +30,20 @@ func parsedContextRequest(t *testing.T, suffix string) *responses.Request {
 }
 
 func TestMeasuredPrefixDoesNotChargeSerializedHistoryAgain(t *testing.T) {
+	withTurn := func(r *responses.Request, turn string) *responses.Request {
+		t.Helper()
+		body := []byte(`{"client_metadata":{"turn_id":"` + turn + `"},` + string(r.Body()[1:]))
+		r, err := responses.Parse(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
 	h := newHarness(t, testConfig())
 	h.asker.script(answer(tier(config.TierHigh, 1)))
 	m := meta("th", "t1")
 	m.RequestID = "request-1"
-	h.decide(parsedContextRequest(t, ""), m)
+	h.decide(withTurn(parsedContextRequest(t, ""), "t1"), m)
 	h.engine.Observe(m, high.Model, responses.Usage{InputTokens: 140_000, OutputTokens: 100, TotalTokens: 140_100}, 200)
 	h.asker.script(answer(tier(config.TierMicro, 1)))
 	m = meta("th", "t2")
@@ -42,7 +51,7 @@ func TestMeasuredPrefixDoesNotChargeSerializedHistoryAgain(t *testing.T) {
 	if err := h.engine.Apply(Command{Op: OpPin, Session: "th", Tier: config.TierMicro}); err != nil {
 		t.Fatal(err)
 	}
-	h.decide(parsedContextRequest(t, "ok"), m)
+	h.decide(withTurn(parsedContextRequest(t, "ok"), "t2"), m)
 	d := h.last()
 	if d.Route.Model != low.Model {
 		t.Fatalf("measured 140k prefix with small suffix: got %+v", d)
@@ -113,6 +122,18 @@ func TestNativeModelEffortChangeDoesNotNeedSmallerWindow(t *testing.T) {
 	h.decide(parsedContextRequest(t, ""), meta("th", "t1"))
 	if got := h.last().Route; got != cfg.Routes[config.TierMedium] {
 		t.Fatalf("same-model effort change blocked: %+v", got)
+	}
+}
+
+func TestConfiguredContextWindowAdmitsLargeThread(t *testing.T) {
+	h := newHarness(t, testConfig())
+	h.cat.SetContextWindow(600_000)
+	if err := h.engine.Apply(Command{Op: OpPin, Session: "th", Tier: config.TierMicro}); err != nil {
+		t.Fatal(err)
+	}
+	h.decide(parsedContextRequest(t, ""), meta("th", "t1"))
+	if got := h.last().Route.Model; got != low.Model {
+		t.Fatalf("400k thread with configured window: got %s, want %s", got, low.Model)
 	}
 }
 

@@ -84,8 +84,8 @@ func (e *Engine) autoProposal(st *step, incumbent running, table cell) (cell, au
 	effort := currentEffort
 	for range steps {
 		next, ok := nextEffort(st, incumbent.route.Model, effort)
-		if !ok {
-			table.autoHold = "current model has no supported stronger effort"
+		if !ok || next == config.EffortMax {
+			table.autoHold = "current model has no stronger automatic effort available"
 			return table, economics
 		}
 		effort = next

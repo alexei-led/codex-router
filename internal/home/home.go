@@ -6,8 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/BurntSushi/toml"
 )
 
 const (
@@ -22,6 +25,21 @@ type Home struct {
 	ID   string `json:"id"`
 	Path string `json:"path"` // canonical: symlinks resolved when the dir exists
 	Name string `json:"name"`
+}
+
+// ContextWindow reads the home-level model_context_window from Codex config.
+func (h Home) ContextWindow() (int, error) {
+	var cfg struct {
+		ContextWindow int `toml:"model_context_window"`
+	}
+	path := filepath.Join(h.Path, "config.toml")
+	if _, err := toml.DecodeFile(path, &cfg); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("read %s for model_context_window: %w", path, err)
+	}
+	return cfg.ContextWindow, nil
 }
 
 // Resolve returns the home from $CODEX_HOME, else $HOME/.codex. A relative

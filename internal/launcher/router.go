@@ -179,7 +179,14 @@ func Serve(ctx context.Context, o Options, ready func(port int)) error {
 		log = slog.New(slog.NewJSONHandler(o.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	}
 	log.Info("proxy-start", "router_version", o.Version)
-	eng, store, _ := newRouter(o, log, nil)
+	eng, store, h := newRouter(o, log, nil)
+	if h.Path != "" {
+		if window, err := h.ContextWindow(); err != nil {
+			log.Warn("context-window-unreadable", "err", err)
+		} else {
+			store.SetContextWindow(window)
+		}
+	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var wg sync.WaitGroup

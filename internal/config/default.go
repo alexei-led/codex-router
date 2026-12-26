@@ -28,10 +28,9 @@ func Default() Config {
 		Activities: map[Activity]map[Tier]Route{},
 		// Standard list prices, USD per 1M tokens, from the OpenAI pricing page
 		// (developers.openai.com/api/docs/pricing, Standard, up to 272K input
-		// tokens), checked 2026-12-22. The Model Cards checkout at f51925e
-		// documents 272K long-context schedules and model-specific service
-		// tiers. Flex, cache writes and regional adjustments remain outside
-		// estimates.
+		// tokens), checked 2026-12-26. The page also lists long-context,
+		// Fast and Batch rates. Estimates omit Flex, cache writes and regional
+		// adjustments.
 		Prices: map[string]Price{
 			modelSol: {
 				Input: 2, CachedInput: 0.1, Output: 10,
@@ -56,6 +55,21 @@ func Default() Config {
 			"gpt-6.3-astra": {
 				Input: 8, CachedInput: 0.4, Output: 40,
 				LongContextThreshold: 272_000, LongInput: 16, LongCachedInput: 0.8, LongOutput: 60,
+				ServiceTiers: map[string]float64{"batch": 0.5, "fast": 2, "priority": 2},
+			},
+			"gpt-6.1-sol": {
+				Input: 2, CachedInput: 0.1, Output: 10,
+				LongContextThreshold: 272_000, LongInput: 4, LongCachedInput: 0.2, LongOutput: 15,
+				ServiceTiers: map[string]float64{"batch": 0.5, "fast": 2, "priority": 2},
+			},
+			"gpt-6-sol": {
+				Input: 2, CachedInput: 0.2, Output: 10,
+				LongContextThreshold: 272_000, LongInput: 4, LongCachedInput: 0.4, LongOutput: 15,
+				ServiceTiers: map[string]float64{"batch": 0.5, "fast": 2, "priority": 2},
+			},
+			"gpt-6-astra": {
+				Input: 10, CachedInput: 1, Output: 50,
+				LongContextThreshold: 272_000, LongInput: 20, LongCachedInput: 2, LongOutput: 75,
 				ServiceTiers: map[string]float64{"batch": 0.5, "fast": 2, "priority": 2},
 			},
 		},

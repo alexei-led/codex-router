@@ -753,6 +753,11 @@ func (c cli) brain(ctx context.Context, configPath string, args []string) int {
 		store.Set(cache)
 		log.Info("catalog-seeded", "models", len(cache.Models))
 	}
+	if window, err := h.ContextWindow(); err != nil {
+		log.Warn("context-window-unreadable", "err", err)
+	} else {
+		store.SetContextWindow(window)
+	}
 	asker, why := classifier.Configured(cfg.Classifier, cfg.Classifiers, c.getenv)
 	if asker == nil {
 		log.Warn("classifier-disabled", "reason", why)

@@ -27,7 +27,8 @@ func hashPart(h hash.Hash, b []byte) {
 func (r *Request) readContext(top []member, items []json.RawMessage) {
 	h := sha256.New()
 	for _, m := range top {
-		if m.key == keyInput || m.key == keyModel {
+		// Codex's client metadata varies by turn and is outside the prompt.
+		if m.key == keyInput || m.key == keyModel || m.key == "client_metadata" {
 			continue
 		}
 		hashPart(h, []byte(m.key))
@@ -72,7 +73,7 @@ func (r *Request) Context() Context {
 }
 
 // AddedTokens estimates appended items only when the measured prefix and all
-// non-routing request fields are unchanged. Unknown fields are included.
+// prompt-bearing request fields are unchanged. Unknown fields are included.
 func (r *Request) AddedTokens(prior Context) (int, bool) {
 	if !prior.valid || prior.items >= len(r.contexts) || r.contexts[prior.items] != prior {
 		return 0, false

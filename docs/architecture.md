@@ -212,6 +212,8 @@ The list below adds what the diagram leaves out.
 
 Each proxy request gets an internal correlation ID, carried across the edge/brain link and its usage observation. A late response cannot measure a newer request. Older links without this ID keep the full-body estimate. Retry fingerprints include the entire request content, so a same-length edit is not mistaken for a retry. Decision logs record the estimate source and token count, request bytes, proposed model/effort and candidate window; they contain no request text.
 
+The usable window includes Codex's [configured context override](configuration.md#model_context_window) when present. The prefix comparison ignores Codex's per-turn `client_metadata`.
+
 ### From classifier answer to tier
 
 ```mermaid

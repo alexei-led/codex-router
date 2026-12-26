@@ -105,7 +105,9 @@ func parseCell(out, status string) result {
 			r.known = true
 		}
 	}
-	if !r.known && (strings.HasPrefix(status, "Script failed") || strings.HasPrefix(status, "Script error:")) {
+	if !r.known && (strings.HasPrefix(status, "Script failed") || strings.HasPrefix(status, "Script error:")) &&
+		!strings.Contains(out, `exec_command failed: CreateProcess { message: "Rejected(`) &&
+		!strings.Contains(out, "Command blocked by PreToolUse hook") {
 		r.exit, r.known = 1, true
 	}
 	return r

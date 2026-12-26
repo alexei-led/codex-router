@@ -294,6 +294,9 @@ func TestRunRoutesASessionAndReturnsCodexExitCode(t *testing.T) {
 			if !strings.Contains(logs, `"msg":"classifier-disabled"`) || !strings.Contains(logs, "CODEX_ROUTER_TEST_UNSET_KEY is not set") {
 				t.Errorf("log does not say the classifier is off: %s", logs)
 			}
+			if !strings.Contains(logs, `"candidateWindow":570000`) {
+				t.Error("routing did not use the context window reported by app-server for the launch directory")
+			}
 		})
 	}
 }

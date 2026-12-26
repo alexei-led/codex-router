@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"os/exec"
 	"syscall"
 	"time"
 
 	"github.com/alexei-led/codex-router/internal/appserver"
+	"github.com/alexei-led/codex-router/internal/catalog"
 	"github.com/alexei-led/codex-router/internal/proxy"
 )
 
@@ -73,9 +75,10 @@ func (a *appServer) stop() {
 
 // dialAppServer connects to sock once the app-server listens and runs the
 // initialize handshake. The client logs to log.
-func dialAppServer(ctx context.Context, sock string, exited <-chan struct{}, log *slog.Logger) (appserver.API, error) {
+func dialAppServer(ctx context.Context, sock string, exited <-chan struct{}, store *catalog.Store, log *slog.Logger) (appserver.API, error) {
 	ctx, cancel := context.WithTimeout(ctx, appServerTimeout)
 	defer cancel()
+	cwd, _ := os.Getwd()
 	for {
 		api, err := appserver.Dial(ctx, sock, appserver.WebSocket(), log)
 		if err == nil {
@@ -83,15 +86,16 @@ func dialAppServer(ctx context.Context, sock string, exited <-chan struct{}, log
 				_ = api.Close()
 				return nil, fmt.Errorf("app-server initialize: %w", err)
 			}
-			provider, err := api.Provider(ctx)
+			cfg, err := api.Config(ctx, cwd)
 			if err != nil {
 				_ = api.Close()
 				return nil, fmt.Errorf("verify app-server provider: %w", err)
 			}
-			if provider != proxy.ProviderID {
+			if cfg.Provider != proxy.ProviderID {
 				_ = api.Close()
-				return nil, fmt.Errorf("codex did not select the router provider (got %q); check native provider settings and managed configuration", provider)
+				return nil, fmt.Errorf("codex did not select the router provider (got %q); check native provider settings and managed configuration", cfg.Provider)
 			}
+			store.SetContextWindow(cfg.ContextWindow)
 			return api, nil
 		}
 		select {
