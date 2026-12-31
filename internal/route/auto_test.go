@@ -683,7 +683,7 @@ func TestVetoedReviewDoesNotDeferTheNextUpgrade(t *testing.T) {
 		items = append(items, call(id, "ls"), result(id, 0, "ok"))
 	}
 	h.decide(req(r, append(items, userMsg("continue"))...), meta("th", "b"))
-	if got := h.last().Route; got.Model != terra || got.Effort != config.EffortXHigh {
+	if got := h.last().Route; got.Model != terra || got.Effort != config.EffortHigh {
 		t.Fatalf("next upgrade = %v", got)
 	}
 }

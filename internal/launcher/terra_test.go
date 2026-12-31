@@ -83,7 +83,7 @@ func TestE2ETerraRecoveryReachesUpstreamAndFooter(t *testing.T) {
 	e.mustPost(t, recovery)
 	e.mustPost(t, later)
 	terra := config.Route{Model: "gpt-6.1-terra", Effort: config.EffortXHigh}
-	sol := config.Route{Model: "gpt-6.2-sol", Effort: config.EffortXHigh}
+	sol := config.Route{Model: "gpt-6.2-sol", Effort: config.EffortMedium}
 	e.wantRoutes(t, terra, sol, sol, sol)
 	snap := e.eventually(t, "recovery footer synced", func(s route.Snapshot) bool {
 		return s.FooterSynced && s.Footer == sol && s.Last != nil && s.Last.Route == sol

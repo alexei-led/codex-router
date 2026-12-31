@@ -198,6 +198,7 @@ func firstDiff(got, want []byte) string {
 // oracle useful for generic/custom ladders as shipped preferences evolve.
 func legacyConfig() config.Config {
 	c := config.Default()
+	c.Routes[config.TierHigh] = config.Route{Model: sol, Effort: config.EffortHigh}
 	c.Routes[config.TierMedium] = config.Route{Model: sol, Effort: config.EffortMedium}
 	c.Activities = map[config.Activity]map[config.Tier]config.Route{
 		config.ActivityDebug: {config.TierMedium: {Model: sol, Effort: config.EffortHigh}},

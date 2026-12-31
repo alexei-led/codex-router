@@ -239,7 +239,9 @@ func sampleSnapshot() route.Snapshot {
 	now := at(18, 43)
 	solMed := config.Route{Model: "gpt-6.2-sol", Effort: config.EffortMedium}
 	luna := cfg.Routes[config.TierLow]
-	solHigh := cfg.Routes[config.TierHigh]
+	// This synthetic snapshot illustrates an effort-only escalation on Sol.
+	solHigh := config.Route{Model: solMed.Model, Effort: config.EffortHigh}
+	cfg.Routes[config.TierHigh] = solHigh
 
 	step := func(h, m int, tier config.Tier, act config.Activity, r config.Route, why policy.Reason) route.Decision {
 		return route.Decision{At: at(h, m), Tier: tier, Activity: act, Route: r, Reason: why}

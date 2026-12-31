@@ -30,6 +30,17 @@ func TestTerraDefaultPreferences(t *testing.T) {
 	if len(cells) != 96 {
 		t.Fatalf("cells = %d, want 96", len(cells))
 	}
+	cfg := config.Default()
+	levels := func(string) []config.Effort { return config.Efforts }
+	for _, tier := range config.Tiers {
+		for _, activity := range append([]config.Activity{""}, config.Activities...) {
+			balanced := target(cfg, config.ModeBalanced, tier, activity, "", levels)
+			quality := target(cfg, config.ModeQuality, tier, activity, "", levels)
+			if order, ok := compareRoutes(cfg, quality, balanced); !ok || order < 0 {
+				t.Errorf("quality %v weaker or unordered than balanced %v for %s/%s", quality, balanced, tier, activity)
+			}
+		}
+	}
 	for _, c := range cells {
 		t.Run(string(c.Mode)+"/"+string(c.Tier)+"/"+string(c.Activity), func(t *testing.T) {
 			cfg := config.Default()
@@ -39,7 +50,7 @@ func TestTerraDefaultPreferences(t *testing.T) {
 				act = ""
 			}
 			want := config.Route{Model: c.Model, Effort: c.Effort}
-			if got := target(cfg, c.Mode, c.Tier, act, "", func(string) []config.Effort { return config.Efforts }); got != want {
+			if got := target(cfg, c.Mode, c.Tier, act, "", levels); got != want {
 				t.Errorf("preferred = %v, want %v", got, want)
 			}
 			h := newHarness(t, cfg)

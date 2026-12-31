@@ -190,8 +190,8 @@ The [configuration reference](configuration.md) has every field and its default.
 A mode chooses model/effort preferences and switching thresholds. Micro stays unchanged.
 
 - **`cost`**: Luna for low/medium work, Terra for high. Moves up reluctantly and down readily.
-- **`balanced`** (default): Luna low, Terra medium, Sol high. Code/debug medium work uses Terra xhigh.
-- **`quality`**: Terra low, Sol medium/high. Moves up readily and down reluctantly.
+- **`balanced`** (default): Luna high, Terra medium, Sol medium. Code/debug medium work uses Terra xhigh.
+- **`quality`**: Terra medium for low work, Sol medium/high for medium and high work. Moves up readily and down reluctantly.
 
 These are the shipped defaults, not overrides of custom routes. Custom declarations retain the cost-next-cheaper-model and quality-effort-first transforms. The [configuration reference](configuration.md#mode-and-modes) has the full activity matrix, custom precedence and untuned policy values. [Evaluation](evaluation.md) describes the evidence and limits.
 
@@ -421,7 +421,7 @@ A route is used only if the thread fits in `policy.contextFill` (default 80%) of
 
 ### Escalation on repeated failures
 
-When the same command fails twice with an edit in between, the turn moves to a stronger tier without asking the classifier. At high in cost mode, where no higher tier exists, it can instead use the stronger, eligible balanced-high model (Sol high or xhigh under the defaults). It stays there for `policy.escalationHoldTurns` turns. Only a pair whose second failure is in the current turn counts, and not once a later check passed or the turn was aborted. One signature cannot renew the hold indefinitely. Mode/account changes and new user intent fence earlier pairs; steering to a new task clears physical recovery. Moving back down on the same task still needs the dwell and a passed check.
+When the same command fails twice with an edit in between, the turn moves to a stronger tier without asking the classifier. At high in cost mode, where no higher tier exists, it can instead use the stronger, eligible balanced-high model (Sol medium under the defaults). It stays there for `policy.escalationHoldTurns` turns. Only a pair whose second failure is in the current turn counts, and not once a later check passed or the turn was aborted. One signature cannot renew the hold indefinitely. Mode/account changes and new user intent fence earlier pairs; steering to a new task clears physical recovery. Moving back down on the same task still needs the dwell and a passed check.
 
 Models in code mode (`tool_mode: code_mode_only`) run commands inside JavaScript cells, and Codex reports only how the script ended. The router reads a command's exit status from the cell output in three cases:
 
@@ -436,7 +436,7 @@ A completed cell that prints no status counts neither as a failure nor as a pass
 `codex-router hook` can print one line in the Codex transcript when the route changes, for example:
 
 ```text
-▂▄▆█ debug → gpt-6.2-sol · high  ↑ repeated failure, edit between
+▂▄▆█ debug → gpt-6.2-sol · medium  ↑ repeated failure, edit between
 ```
 
 The line is the tier meter, the activity, the new route and the reason with its glyph. Codex shows it as `↳ Hook · …`. When a turn runs several steps, the reason is the one that changed the route, not `= same turn`.
