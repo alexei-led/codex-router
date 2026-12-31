@@ -39,10 +39,7 @@ func TestCostHighPhysicalRecovery(t *testing.T) {
 			h.reply(m, terra, 10000, 0)
 			items = repeatedCheck(items, "r")
 			rw, ok := h.decide(req(native, items...), m)
-			want := config.Route{Model: sol, Effort: config.EffortHigh}
-			if act == config.ActivityDebug || act == config.ActivityPlan || act == config.ActivityReview {
-				want.Effort = config.EffortXHigh
-			}
+			want := config.Route{Model: sol, Effort: config.EffortMedium}
 			wantRoute(t, rw, ok, want)
 			if d := h.last(); d.Tier != config.TierHigh || d.Reason != policy.ReasonEscalation {
 				t.Fatalf("recovery = %+v", d)

@@ -61,7 +61,7 @@ A route is `{"model": "<slug>", "effort": "<effort>"}`. An empty `effort` keeps 
 
 | Tier     | Default model   | Default effort |
 | -------- | --------------- | -------------- |
-| `high`   | `gpt-6.2-sol`   | `high`         |
+| `high`   | `gpt-6.2-sol`   | `medium`       |
 | `medium` | `gpt-6.1-terra` | `medium`       |
 | `low`    | `gpt-6-luna`    | `high`         |
 | `micro`  | `gpt-6-luna`    | `medium`       |
@@ -129,7 +129,7 @@ Counts are integers. Probability thresholds and context fill are in (0, 1]. Slop
 
 A routing mode trades cost against answer quality. It never changes what the classifier is asked or what it answers.
 
-With the exact default generic ladder, modes use explicit preferred pairs. Changing any generic model or effort makes the ladder custom: it keeps the deterministic transforms described after the tables. An explicit activity cell also uses those transforms for that cell. No OpenAI model or effort is injected into a custom declaration.
+With the exact default generic ladder, modes use explicit preferred pairs. Changing any generic model or effort makes the ladder custom: it keeps the deterministic transforms described after the tables. An explicit activity cell also uses those transforms for that cell. An explicit mode activity target overrides only its own mode and cell; neither kind of activity override changes whether the generic ladder is the default. No OpenAI model or effort is injected into a custom declaration.
 
 Generic default preferences:
 
@@ -138,19 +138,17 @@ Generic default preferences:
 | `micro`  | Luna medium  | Luna medium  | Luna medium  |
 | `low`    | Luna medium  | Luna high    | Terra medium |
 | `medium` | Luna high    | Terra medium | Sol medium   |
-| `high`   | Terra medium | Sol high     | Sol xhigh    |
+| `high`   | Terra medium | Sol medium   | Sol high     |
 
 Activity preferences on the default ladder:
 
 | Activity           | balanced medium | cost high    | quality medium | balanced high |
 | ------------------ | --------------- | ------------ | -------------- | ------------- |
-| code               | Terra xhigh     | Terra xhigh  | Sol high       | Sol high      |
-| debug              | Terra xhigh     | Terra xhigh  | Sol high       | Sol xhigh     |
-| review             | Terra medium    | Terra medium | Sol high       | Sol xhigh     |
-| plan               | Terra medium    | Terra medium | Sol high       | Sol xhigh     |
-| explore, ops, docs | Terra medium    | Terra medium | Sol medium     | Sol high      |
+| code, debug        | Terra xhigh     | Terra xhigh  | Sol high       | Sol medium    |
+| review, plan       | Terra medium    | Terra xhigh  | Sol high       | Sol medium    |
+| explore, ops, docs | Terra medium    | Terra medium | Sol medium     | Sol medium    |
 
-All quality-high cells use Sol xhigh. Cost-medium always uses Luna high. Low follows the generic table for every activity; micro remains Luna medium in every mode. Unknown activity uses the generic cell. These preferences are a derived routing policy, not an entitlement or quality guarantee; see [Evaluation](evaluation.md).
+All quality-high cells use Sol high. Cost-medium always uses Luna high. Low follows the generic table for every activity; micro remains Luna medium in every mode. Unknown activity uses the generic cell. These preferences are a derived routing policy, not an entitlement or quality guarantee; see [Evaluation](evaluation.md).
 
 A preferred pair is checked against the current Codex catalog's model, effort, compatibility and usable context window before classification. If it is ineligible, an eligible generic-transform pair can be used, else the eligible balanced pair for the same tier and activity. Only when neither fits does the existing context/group guard search other tiers or keep the original request. Diagnostics distinguish a preferred pair from that fallback. API context maxima are not Codex windows.
 

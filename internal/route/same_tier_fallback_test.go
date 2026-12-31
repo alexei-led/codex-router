@@ -34,12 +34,9 @@ func TestCostHighRetainsAnEligibleBalancedHighFallback(t *testing.T) {
 					advice = withActivity(advice, activity, 1)
 				}
 				h.asker.script(answer(advice))
-				native := config.Route{Model: sol, Effort: config.EffortMedium}
+				native := config.Route{Model: sol, Effort: config.EffortLow}
 				rw, ok := h.decide(req(native, userMsg(secretPrompt)), meta("th", "turn"))
-				want := config.Route{Model: sol, Effort: config.EffortHigh}
-				if activity == config.ActivityDebug {
-					want.Effort = config.EffortXHigh
-				}
+				want := config.Route{Model: sol, Effort: config.EffortMedium}
 				wantRoute(t, rw, ok, want)
 				if d := h.last(); d.Tier != config.TierHigh || d.Route != want || d.Reason != ReasonUnavailable {
 					t.Fatalf("same-tier fallback=%+v, want high %v unavailable", d, want)

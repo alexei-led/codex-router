@@ -82,7 +82,7 @@ func TestModeTargetsInheritSparseFieldsAndNullMasksTierTarget(t *testing.T) {
 	if got, source, ok := c.ModeTarget(ModeCost, TierHigh, ActivityCode); ok || source != "" || got != (Route{}) {
 		t.Fatalf("null code/high target = %v, %q, %v; want no explicit mode target", got, source, ok)
 	}
-	if got := c.RouteFor(TierHigh, ActivityCode); got != (Route{Model: modelSol, Effort: EffortHigh}) {
+	if got := c.RouteFor(TierHigh, ActivityCode); got != (Route{Model: modelSol, Effort: EffortMedium}) {
 		t.Fatalf("null target changed balanced activity route: %v", got)
 	}
 }

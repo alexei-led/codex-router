@@ -26,6 +26,9 @@ func TestUnavailableModelIsNotReportedAsAContextOverflow(t *testing.T) {
 func TestMappedPhysicalRecoveryKeepsItsFullDownGates(t *testing.T) {
 	cfg := config.Default()
 	cfg.Mode = config.ModeCost
+	cfg.Modes[config.ModeBalanced] = config.ModeConfig{Routes: map[config.Tier]*config.Route{
+		config.TierHigh: {Effort: config.EffortXHigh},
+	}}
 	cfg.Policy.ReviewEveryRequests = 0
 	h := newHarness(t, cfg)
 	c := h.cat.Current()
@@ -38,7 +41,7 @@ func TestMappedPhysicalRecoveryKeepsItsFullDownGates(t *testing.T) {
 	items := repeatedCheck(nil, "r")
 	h.decide(req(native, userMsg(secretPrompt)), meta("th", "turn"))
 	h.decide(req(native, append([]responses.Item{userMsg(secretPrompt)}, items...)...), meta("th", "turn"))
-	if d := h.last(); d.Route != (config.Route{Model: sol, Effort: config.EffortHigh}) || d.Reason != ReasonUnavailable {
+	if d := h.last(); d.Route != (config.Route{Model: sol, Effort: config.EffortMedium}) || d.Reason != ReasonUnavailable {
 		t.Fatalf("mapped recovery = %+v", d)
 	}
 	h.engine.mu.Lock()
