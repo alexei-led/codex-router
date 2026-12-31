@@ -28,7 +28,7 @@ func Default() Config {
 		Activities: map[Activity]map[Tier]Route{},
 		// Standard list prices, USD per 1M tokens, from the OpenAI pricing page
 		// (developers.openai.com/api/docs/pricing, Standard, up to 272K input
-		// tokens), checked 2026-12-26. The page also lists long-context,
+		// tokens), checked 2026-12-31. The page also lists long-context,
 		// Fast and Batch rates. Estimates omit Flex, cache writes and regional
 		// adjustments.
 		Prices: map[string]Price{
